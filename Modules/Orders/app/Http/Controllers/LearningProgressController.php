@@ -3,9 +3,11 @@
 namespace Modules\Orders\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Models\ConsultationBooking;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Modules\Orders\Models\LearningActivity;
 use Modules\Orders\Models\LessonProgress;
 use Modules\Orders\Models\Order;
@@ -57,19 +59,23 @@ class LearningProgressController extends Controller
         ?int $daysSinceActivity,
         int $rewatchCount,
         int $attendanceCount,
-        int $coachNotesCount
+        int $coachNotesCount,
+        int $extraEngagementCount = 0
     ): array {
         $score = 0;
 
         if ($programCode === 'in_person' || $programCode === 'webinar') {
-            // وزن‌دهی ویژه حضور و تعامل برای وبینار و بوت‌کمپ حضوری
-            $attendanceScore = $attendanceCount > 0 ? 45 : ($daysSincePurchase <= 7 ? 20 : 5);
+            $attendanceScore = $attendanceCount > 0 ? 45 : ($daysSincePurchase <= 7 ? 22 : 8);
             $replayScore = min(35, (int) round($percentage * 0.35));
-            $followUpScore = min(20, ($coachNotesCount * 7) + ($rewatchCount * 4));
+            $followUpScore = min(20, ($coachNotesCount * 7) + ($rewatchCount * 4) + ($extraEngagementCount * 3));
             $score = min(100, $attendanceScore + $replayScore + $followUpScore);
+        } elseif ($programCode === 'book') {
+            $baseScore = 40;
+            $recencyScore = ($daysSinceActivity !== null && $daysSinceActivity <= 14) ? 35 : 15;
+            $extraScore = min(25, ($extraEngagementCount * 5) + ($coachNotesCount * 7));
+            $score = min(100, $baseScore + $recencyScore + $extraScore);
         } else {
-            // وزن‌دهی برای دوره‌های ضبط‌شده و آنلاین
-            $progressScore = (int) round($percentage * 0.50); // حداکثر 50 امتیاز
+            $progressScore = (int) round($percentage * 0.50);
             $recencyScore = 0;
             if ($daysSinceActivity !== null) {
                 if ($daysSinceActivity <= 2) {
@@ -85,7 +91,7 @@ class LearningProgressController extends Controller
                 $recencyScore = 15;
             }
 
-            $engagementScore = min(20, ($completedEpisodes * 2) + ($rewatchCount * 3) + ($coachNotesCount * 4));
+            $engagementScore = min(20, ($completedEpisodes * 2) + ($rewatchCount * 3) + ($coachNotesCount * 4) + ($extraEngagementCount * 2));
             $score = min(100, $progressScore + $recencyScore + $engagementScore);
         }
 
@@ -95,21 +101,21 @@ class LearningProgressController extends Controller
 
         if ($score >= 75) {
             $riskLevel = 'low';
-            $riskLabel = 'رشد عالی (کم‌ریسک)';
+            $riskLabel = 'رشد عالی';
             $recommendedAction = $percentage >= 100
                 ? 'پیشنهاد ورود به سطح بعدی کوچینگ یا بوت‌کمپ تخصصی'
                 : 'ارسال پیام تشویقی و معرفی تمرین تکمیلی';
         } elseif ($score >= 45) {
             $riskLevel = 'medium';
-            $riskLabel = 'نرمال (نیازمند حفظ ریتم)';
+            $riskLabel = 'نرمال';
             $recommendedAction = 'ارسال یادآور هفتگی و بررسی چالش‌های احتمالی در جلسات';
         } elseif ($score >= 25) {
             $riskLevel = 'high';
-            $riskLabel = 'هشدار افت سرعت';
+            $riskLabel = 'نیازمند پیگیری';
             $recommendedAction = 'تماس یا پیام پیگیری منتور برای رفع مانع توقف';
         } else {
             $riskLevel = 'critical';
-            $riskLabel = 'ریسک بالای ریزش';
+            $riskLabel = 'ریسک ریزش';
             $recommendedAction = 'اقدام فوری کوچ: تماس تلفنی و تعیین برنامه اقدام کوتاه‌مدت';
         }
 
@@ -189,7 +195,6 @@ class LearningProgressController extends Controller
 
         $title = $data['episode_title'] ?? "جلسه #{$data['episode_id']}";
 
-        // ثبت پالس مطالعه برای نمودار ضربان روزانه و ساعات مطالعه (هر زمان حداقل 25 ثانیه جدید تماشا شده باشد)
         if ($deltaSeconds >= 25) {
             LearningActivity::create([
                 'user_id'     => $user->id,
@@ -206,7 +211,6 @@ class LearningProgressController extends Controller
             ]);
         }
 
-        // تشخیص بازبینی مجدد جلسه‌ای که قبلاً تکمیل شده است
         if ($wasCompleted && $deltaSeconds >= 30) {
             $recentRewatch = LearningActivity::where('user_id', $user->id)
                 ->where('product_id', $data['product_id'])
@@ -255,38 +259,82 @@ class LearningProgressController extends Controller
     }
 
     /**
-     * ثبت رویدادهای تعاملی دانشجو (ورود به لینک وبینار، توقف ویدیو، دانلود جزوه، ارسال تمرین)
+     * ثبت رویدادهای تعاملی و رفتاری ۳۶۰ درجه دانشجو (وبینار، بوت‌کمپ، پادکست نیوپاد، کتاب، فایل و مشاوره)
      * POST /api/v1/front/learning/event
      */
     public function recordActivityEvent(Request $request)
     {
         $user = $request->user();
 
+        $allowedActions = [
+            'joined_webinar',
+            'paused_video',
+            'downloaded_resource',
+            'downloaded_file',
+            'submitted_exercise',
+            'note_taken',
+            'viewed_program_details',
+            'played_podcast',
+            'downloaded_podcast',
+            'downloaded_book',
+            'booked_consultation',
+        ];
+
         $data = $request->validate([
-            'product_id'  => 'required|integer',
+            'product_id'  => 'nullable|integer',
             'episode_id'  => 'nullable|string|max:100',
-            'action_type' => 'required|string|in:joined_webinar,paused_video,downloaded_resource,submitted_exercise,note_taken',
+            'action_type' => 'required|string|in:' . implode(',', $allowedActions),
             'description' => 'nullable|string|max:255',
             'meta'        => 'nullable|array',
         ]);
 
         $defaultDescriptions = [
-            'joined_webinar'      => 'ورود به جلسه آنلاین / وبینار',
-            'paused_video'        => 'توقف و تمرکز روی بخشی از ویدیو',
-            'downloaded_resource' => 'دانلود فایل یا جزوه آموزشی',
-            'submitted_exercise'  => 'ارسال تمرین / کاربرگ رشد',
-            'note_taken'          => 'ثبت یادداشت شخصی در حین یادگیری',
+            'joined_webinar'         => 'ورود به جلسه آنلاین / وبینار',
+            'paused_video'           => 'توقف و تمرکز روی بخشی از ویدیو',
+            'downloaded_resource'    => 'دانلود فایل یا جزوه آموزشی',
+            'downloaded_file'        => 'دانلود فایل پیوست دوره/بوت‌کمپ',
+            'submitted_exercise'     => 'ارسال تمرین / کاربرگ رشد',
+            'note_taken'             => 'ثبت یادداشت شخصی در حین یادگیری',
+            'viewed_program_details' => 'مشاهده جزئیات بوت‌کمپ یا دوره آنلاین',
+            'played_podcast'         => 'گوش دادن به اپیزود پادکست (نیوپاد)',
+            'downloaded_podcast'     => 'دانلود اپیزود پادکست (نیوپاد)',
+            'downloaded_book'        => 'دانلود نسخه الکترونیکی کتاب',
+            'booked_consultation'    => 'ثبت درخواست جلسه مشاوره / کوچینگ',
         ];
 
         $now = Carbon::now();
+        $productId = !empty($data['product_id']) ? (int) $data['product_id'] : null;
+        $episodeId = $data['episode_id'] ?? null;
+
+        // جلوگیری از ثبت تکراری رویدادهای بازدید/پخش در بازه کوتاه 30 دقیقه‌ای
+        if (in_array($data['action_type'], ['viewed_program_details', 'played_podcast'], true)) {
+            $duplicateQuery = LearningActivity::where('user_id', $user->id)
+                ->where('action_type', $data['action_type'])
+                ->where('created_at', '>=', $now->copy()->subMinutes(30));
+
+            if ($productId !== null) {
+                $duplicateQuery->where('product_id', $productId);
+            }
+            if ($episodeId !== null) {
+                $duplicateQuery->where('episode_id', $episodeId);
+            }
+
+            if ($duplicateQuery->exists()) {
+                return response()->json([
+                    'success' => true,
+                    'message' => 'رویداد قبلاً در این بازه ثبت شده است',
+                ]);
+            }
+        }
+
         $meta = array_merge($data['meta'] ?? [], [
             'hour' => (int) $now->format('H'),
         ]);
 
         $activity = LearningActivity::create([
             'user_id'     => $user->id,
-            'product_id'  => $data['product_id'],
-            'episode_id'  => $data['episode_id'] ?? null,
+            'product_id'  => $productId,
+            'episode_id'  => $episodeId,
             'action_type' => $data['action_type'],
             'description' => $data['description'] ?? $defaultDescriptions[$data['action_type']],
             'meta'        => $meta,
@@ -334,7 +382,6 @@ class LearningProgressController extends Controller
         $now = Carbon::now();
         $startDate = $now->copy()->subDays(13)->startOfDay();
 
-        // روند مطالعه 14 روز اخیر کل دانشجویان
         $recentActivities = LearningActivity::where('created_at', '>=', $startDate)->get();
 
         $dailyTrend = [];
@@ -345,19 +392,21 @@ class LearningProgressController extends Controller
             $studySeconds = $dayRows->sum(fn($a) => (int) ($a->meta['delta_seconds'] ?? 0));
             $completions = $dayRows->where('action_type', 'completed_episode')->count();
             $webinarJoins = $dayRows->where('action_type', 'joined_webinar')->count();
+            $podcastActions = $dayRows->whereIn('action_type', ['played_podcast', 'downloaded_podcast'])->count();
 
             $dailyTrend[] = [
-                'date'          => $day,
-                'study_minutes' => (int) round($studySeconds / 60),
-                'completions'   => $completions,
-                'webinar_joins' => $webinarJoins,
-                'active_users'  => $dayRows->pluck('user_id')->unique()->count(),
+                'date'            => $day,
+                'study_minutes'   => (int) round($studySeconds / 60),
+                'completions'     => $completions,
+                'webinar_joins'   => $webinarJoins,
+                'podcast_actions' => $podcastActions,
+                'active_users'    => $dayRows->pluck('user_id')->unique()->count(),
             ];
         }
 
-        // پرتکرارترین جلسات بازبینی‌شده (نشان‌دهنده مبحث چالش‌برانگیز یا کلیدی)
         $topRewatched = LearningActivity::with('product')
             ->where('action_type', 'rewatched_episode')
+            ->whereNotNull('product_id')
             ->select('product_id', 'episode_id', DB::raw('COUNT(*) as rewatch_total'))
             ->groupBy('product_id', 'episode_id')
             ->orderByDesc('rewatch_total')
@@ -378,34 +427,29 @@ class LearningProgressController extends Controller
     }
 
     /**
-     * پنل ادمین: لیست پایش دانشجویان، امتیاز سلامت رشد، تفکیک نوع برنامه و ریسک ریزش
+     * پنل ادمین: لیست دانشجومحور پایش رشد (بدون تکرار ردیف‌های یک دانشجو)
      * GET /api/v1/admin/learning/students
      */
     public function adminStudentsOverview(Request $request)
     {
-        $query = Order::with(['user', 'product'])
+        $ordersQuery = Order::with(['user', 'product'])
             ->where(function ($q) {
                 $q->where('payment_status', 'paid')
                     ->orWhereIn('status', ['processing', 'completed']);
             })
             ->orderByDesc('created_at');
 
-        if ($productId = $request->get('product_id')) {
-            $query->where('product_id', $productId);
-        }
-
         if ($search = trim((string) $request->get('q', ''))) {
-            $query->whereHas('user', function ($q) use ($search) {
+            $ordersQuery->whereHas('user', function ($q) use ($search) {
                 $q->where('full_name', 'like', "%{$search}%")
                     ->orWhere('mobile', 'like', "%{$search}%");
             });
         }
 
-        $orders = $query->get();
+        $orders = $ordersQuery->get();
 
-        $uniqueEnrollments = $orders->unique(function ($item) {
-            return $item->user_id . '-' . $item->product_id;
-        })->values();
+        // گروه‌بندی سفارش‌های معتبر بر اساس دانشجو (هر دانشجو فقط یک ردیف جامع)
+        $ordersByUser = $orders->filter(fn($o) => $o->user && $o->product)->groupBy('user_id');
 
         $allProgress = LessonProgress::select(
             'user_id',
@@ -419,8 +463,8 @@ class LearningProgressController extends Controller
             ->get()
             ->keyBy(fn($row) => $row->user_id . '-' . $row->product_id);
 
-        // تجمیع شمارش رویدادهای کلیدی (بازبینی، حضور وبینار/بوت‌کمپ، یادداشت کوچ)
-        $activityCounts = LearningActivity::select(
+        // تجمیع کل رویدادهای رفتاری هر دانشجو (شامل دوره، پادکست، کتاب و اقدامات کوچ)
+        $activitiesByUser = LearningActivity::select(
             'user_id',
             'product_id',
             'action_type',
@@ -429,21 +473,32 @@ class LearningProgressController extends Controller
         )
             ->groupBy('user_id', 'product_id', 'action_type')
             ->get()
-            ->groupBy(fn($row) => $row->user_id . '-' . $row->product_id);
+            ->groupBy('user_id');
+
+        // تعداد رزروهای مشاوره هر کاربر در صورت وجود جدول
+        $consultationsByUser = collect();
+        if (class_exists(ConsultationBooking::class) && Schema::hasTable('consultation_bookings')) {
+            $consultationsByUser = ConsultationBooking::whereNotNull('user_id')
+                ->select('user_id', DB::raw('COUNT(*) as total'))
+                ->groupBy('user_id')
+                ->pluck('total', 'user_id');
+        }
 
         $now = Carbon::now();
         $statusFilter = $request->get('status');
         $programFilter = $request->get('program_type');
+        $productFilter = $request->get('product_id');
 
         $summary = [
-            'total_enrollments'  => 0,
-            'active_count'       => 0,
-            'slow_count'         => 0,
-            'inactive_count'     => 0,
-            'completed_count'    => 0,
-            'not_started_count'  => 0,
-            'high_risk_count'    => 0,
-            'average_progress'   => 0,
+            'total_students'       => 0,
+            'total_enrollments'    => 0,
+            'active_count'         => 0,
+            'slow_count'           => 0,
+            'inactive_count'       => 0,
+            'completed_count'      => 0,
+            'not_started_count'    => 0,
+            'high_risk_count'      => 0,
+            'average_progress'     => 0,
             'average_growth_score' => 0,
         ];
 
@@ -451,80 +506,166 @@ class LearningProgressController extends Controller
         $growthScoreSum = 0;
         $studentsList = [];
 
-        foreach ($uniqueEnrollments as $order) {
-            if (!$order->user || !$order->product) {
+        foreach ($ordersByUser as $userId => $userOrders) {
+            $user = $userOrders->first()->user;
+            $uniqueUserOrders = $userOrders->unique('product_id')->values();
+            $userActivities = $activitiesByUser->get($userId, collect());
+
+            $programs = [];
+            $programScores = [];
+            $learningPercentages = [];
+            $totalWatchedMinutes = 0;
+            $totalCompletedEpisodes = 0;
+            $latestActivity = null;
+            $earliestPurchase = null;
+
+            foreach ($uniqueUserOrders as $order) {
+                $product = $order->product;
+                $programMode = $this->detectProgramMode($product);
+                $key = $userId . '-' . $product->id;
+                $prog = $allProgress->get($key);
+                $prodActs = $userActivities->where('product_id', $product->id);
+
+                $percentage = (int) ($prog?->max_progress ?? 0);
+                $completedCount = (int) ($prog?->completed_count ?? 0);
+                $watchedMinutes = (int) round(($prog?->total_watched_seconds ?? 0) / 60);
+                $rewatchCount = (int) ($prodActs->firstWhere('action_type', 'rewatched_episode')?->total ?? 0);
+                $attendanceCount = (int) $prodActs->whereIn('action_type', ['joined_webinar', 'attended_bootcamp', 'attended_online_session'])->sum('total');
+                $coachNotesCount = (int) $prodActs->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
+
+                $prodLatestRaw = $prog?->last_activity_at ?? $prodActs->max('latest_at');
+                $prodLastActivity = $prodLatestRaw ? Carbon::parse($prodLatestRaw) : null;
+
+                if ($prodLastActivity && (!$latestActivity || $prodLastActivity->gt($latestActivity))) {
+                    $latestActivity = $prodLastActivity;
+                }
+                if ($order->created_at && (!$earliestPurchase || $order->created_at->lt($earliestPurchase))) {
+                    $earliestPurchase = $order->created_at;
+                }
+
+                $daysSincePurchase = $order->created_at ? $order->created_at->diffInDays($now) : 0;
+                $daysSinceProdActivity = $prodLastActivity ? $prodLastActivity->diffInDays($now) : null;
+
+                $metrics = $this->calculateGrowthMetrics(
+                    $programMode['code'],
+                    $percentage,
+                    $watchedMinutes,
+                    $completedCount,
+                    $daysSincePurchase,
+                    $daysSinceProdActivity,
+                    $rewatchCount,
+                    $attendanceCount,
+                    $coachNotesCount
+                );
+
+                $programs[] = [
+                    'product_id'          => $product->id,
+                    'product_title'       => $product->title ?? $product->name,
+                    'program_type'        => $programMode['code'],
+                    'program_type_label'  => $programMode['label'],
+                    'progress_percentage' => $percentage,
+                    'growth_score'        => $metrics['growth_score'],
+                    'attendance_count'    => $attendanceCount,
+                    'purchased_at'        => $order->created_at?->toIso8601String(),
+                ];
+
+                $programScores[] = $metrics['growth_score'];
+                if ($programMode['code'] !== 'book') {
+                    $learningPercentages[] = $percentage;
+                }
+                $totalWatchedMinutes += $watchedMinutes;
+                $totalCompletedEpisodes += $completedCount;
+            }
+
+            // بررسی فعالیت‌های غیرمحصولی دانشجو (مثل پادکست نیوپاد)
+            $globalLatestRaw = $userActivities->max('latest_at');
+            if ($globalLatestRaw) {
+                $globalLatest = Carbon::parse($globalLatestRaw);
+                if (!$latestActivity || $globalLatest->gt($latestActivity)) {
+                    $latestActivity = $globalLatest;
+                }
+            }
+
+            // اعمال فیلتر نوع برنامه یا شناسه محصول در صورت انتخاب در پنل ادمین
+            if ($programFilter && !collect($programs)->contains('program_type', $programFilter)) {
+                continue;
+            }
+            if ($productFilter && !collect($programs)->contains('product_id', (int) $productFilter)) {
                 continue;
             }
 
-            $programMode = $this->detectProgramMode($order->product);
-            if ($programFilter && $programMode['code'] !== $programFilter) {
-                continue;
-            }
+            $podcastCount = (int) $userActivities->whereIn('action_type', ['played_podcast', 'downloaded_podcast'])->sum('total');
+            $bookDownloadsCount = (int) $userActivities->where('action_type', 'downloaded_book')->sum('total');
+            $coachNotesTotal = (int) $userActivities->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
+            $consultationsCount = (int) ($consultationsByUser->get($userId, 0));
 
-            $key = $order->user_id . '-' . $order->product_id;
-            $prog = $allProgress->get($key);
-            $actGroup = $activityCounts->get($key, collect());
+            $avgProgress = count($learningPercentages) > 0
+                ? (int) round(array_sum($learningPercentages) / count($learningPercentages))
+                : 0;
 
-            $rewatchCount = (int) ($actGroup->firstWhere('action_type', 'rewatched_episode')?->total ?? 0);
-            $attendanceCount = (int) $actGroup->whereIn('action_type', ['joined_webinar', 'attended_bootcamp', 'attended_online_session'])->sum('total');
-            $coachNotesCount = (int) $actGroup->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
+            $bonusEngagement = min(12, ($podcastCount * 2) + ($bookDownloadsCount * 2) + ($consultationsCount * 4));
+            $baseGrowthScore = count($programScores) > 0
+                ? (int) round(array_sum($programScores) / count($programScores))
+                : 0;
+            $overallGrowthScore = min(100, $baseGrowthScore + $bonusEngagement);
 
-            $latestActivityFromEvents = $actGroup->max('latest_at');
+            $daysSinceFirstPurchase = $earliestPurchase ? $earliestPurchase->diffInDays($now) : 0;
+            $daysSinceActivity = $latestActivity ? $latestActivity->diffInDays($now) : null;
 
-            $percentage = (int) ($prog?->max_progress ?? 0);
-            $completedCount = (int) ($prog?->completed_count ?? 0);
-            $watchedMinutes = (int) round(($prog?->total_watched_seconds ?? 0) / 60);
-            $purchasedAt = $order->created_at;
-            $daysSincePurchase = $purchasedAt ? $purchasedAt->diffInDays($now) : 0;
+            $hasAnyAttendance = collect($programs)->sum('attendance_count') > 0;
+            $allCompleted = count($learningPercentages) > 0 && $avgProgress >= 100;
 
-            $lastActivityRaw = $prog?->last_activity_at ?? $latestActivityFromEvents;
-            $lastActivity = $lastActivityRaw ? Carbon::parse($lastActivityRaw) : null;
-            $daysSinceActivity = $lastActivity ? $lastActivity->diffInDays($now) : null;
-
-            if ($percentage >= 100 || ($programMode['code'] === 'in_person' && $attendanceCount > 0)) {
+            if ($allCompleted || ($hasAnyAttendance && count($learningPercentages) === 0)) {
                 $statusCode = 'completed';
-                $statusLabel = $programMode['code'] === 'in_person' ? 'حضور ثبت‌شده' : 'تکمیل‌شده';
-            } elseif (!$lastActivity && $percentage === 0) {
-                if ($daysSincePurchase > 7) {
+                $statusLabel = 'تکمیل / حضور ثبت‌شده';
+            } elseif (!$latestActivity && $avgProgress === 0) {
+                if ($daysSinceFirstPurchase > 7) {
                     $statusCode = 'inactive';
-                    $statusLabel = 'رهاکرده (بدون شروع)';
+                    $statusLabel = 'بدون شروع (نیازمند پیگیری)';
                 } else {
                     $statusCode = 'not_started';
-                    $statusLabel = 'تازه‌خرید (شروع نشده)';
+                    $statusLabel = 'تازه‌ثبت‌نام';
                 }
             } elseif ($daysSinceActivity !== null && $daysSinceActivity <= 7) {
                 $statusCode = 'active';
-                $statusLabel = 'در حال پیشروی منظم';
+                $statusLabel = 'فعال و در مسیر رشد';
             } elseif ($daysSinceActivity !== null && $daysSinceActivity <= 14) {
                 $statusCode = 'slow';
-                $statusLabel = 'نیازمند پیگیری';
+                $statusLabel = 'کاهش ریتم فعالیت';
             } else {
                 $statusCode = 'inactive';
                 $statusLabel = 'متوقف‌شده';
             }
 
-            $growthMetrics = $this->calculateGrowthMetrics(
-                $programMode['code'],
-                $percentage,
-                $watchedMinutes,
-                $completedCount,
-                $daysSincePurchase,
-                $daysSinceActivity,
-                $rewatchCount,
-                $attendanceCount,
-                $coachNotesCount
-            );
+            if ($overallGrowthScore >= 75) {
+                $riskLevel = 'low';
+                $riskLabel = 'رشد عالی';
+                $recommendedAction = 'پیشنهاد ورود به سطح بعدی کوچینگ یا بوت‌کمپ تخصصی';
+            } elseif ($overallGrowthScore >= 45) {
+                $riskLevel = 'medium';
+                $riskLabel = 'نرمال';
+                $recommendedAction = 'ارسال یادآور هفتگی و پیگیری ریتم مطالعه';
+            } elseif ($overallGrowthScore >= 25) {
+                $riskLevel = 'high';
+                $riskLabel = 'نیازمند پیگیری';
+                $recommendedAction = 'تماس یا پیام منتور برای رفع مانع توقف';
+            } else {
+                $riskLevel = 'critical';
+                $riskLabel = 'ریسک ریزش';
+                $recommendedAction = 'اقدام فوری کوچ: تماس تلفنی و تعیین برنامه اقدام';
+            }
 
-            $summary['total_enrollments']++;
+            $summary['total_students']++;
+            $summary['total_enrollments'] += count($programs);
             $summary[$statusCode . '_count']++;
-            if (in_array($growthMetrics['risk_level'], ['high', 'critical'], true)) {
+            if (in_array($riskLevel, ['high', 'critical'], true)) {
                 $summary['high_risk_count']++;
             }
-            $progressSum += $percentage;
-            $growthScoreSum += $growthMetrics['growth_score'];
+            $progressSum += $avgProgress;
+            $growthScoreSum += $overallGrowthScore;
 
             if ($statusFilter) {
-                if ($statusFilter === 'high_risk' && !in_array($growthMetrics['risk_level'], ['high', 'critical'], true)) {
+                if ($statusFilter === 'high_risk' && !in_array($riskLevel, ['high', 'critical'], true)) {
                     continue;
                 } elseif ($statusFilter !== 'high_risk' && $statusFilter !== $statusCode) {
                     continue;
@@ -532,35 +673,32 @@ class LearningProgressController extends Controller
             }
 
             $studentsList[] = [
-                'user_id'              => $order->user->id,
-                'full_name'            => $order->user->full_name ?? 'کاربر بدون نام',
-                'mobile'               => $order->user->mobile,
-                'product_id'           => $order->product->id,
-                'product_title'        => $order->product->title ?? $order->product->name,
-                'program_type'         => $programMode['code'],
-                'program_type_label'   => $programMode['label'],
-                'purchased_at'         => $purchasedAt?->toIso8601String(),
-                'days_since_purchase'  => $daysSincePurchase,
-                'progress_percentage'  => $percentage,
-                'completed_episodes'   => $completedCount,
-                'watched_minutes'      => $watchedMinutes,
-                'rewatch_count'        => $rewatchCount,
-                'attendance_count'     => $attendanceCount,
-                'coach_notes_count'    => $coachNotesCount,
-                'last_activity_at'     => $lastActivity?->toIso8601String(),
+                'user_id'              => $user->id,
+                'full_name'            => $user->full_name ?? 'کاربر بدون نام',
+                'mobile'               => $user->mobile,
+                'programs'             => $programs,
+                'programs_count'       => count($programs),
+                'progress_percentage'  => $avgProgress,
+                'watched_minutes'      => $totalWatchedMinutes,
+                'completed_episodes'   => $totalCompletedEpisodes,
+                'podcast_count'        => $podcastCount,
+                'book_downloads_count' => $bookDownloadsCount,
+                'consultations_count'  => $consultationsCount,
+                'coach_notes_count'    => $coachNotesTotal,
+                'last_activity_at'     => $latestActivity?->toIso8601String(),
                 'days_since_activity'  => $daysSinceActivity,
                 'status_code'          => $statusCode,
                 'status_label'         => $statusLabel,
-                'growth_score'         => $growthMetrics['growth_score'],
-                'risk_level'           => $growthMetrics['risk_level'],
-                'risk_label'           => $growthMetrics['risk_label'],
-                'recommended_action'   => $growthMetrics['recommended_action'],
+                'growth_score'         => $overallGrowthScore,
+                'risk_level'           => $riskLevel,
+                'risk_label'           => $riskLabel,
+                'recommended_action'   => $recommendedAction,
             ];
         }
 
-        if ($summary['total_enrollments'] > 0) {
-            $summary['average_progress'] = round($progressSum / $summary['total_enrollments'], 1);
-            $summary['average_growth_score'] = round($growthScoreSum / $summary['total_enrollments'], 1);
+        if ($summary['total_students'] > 0) {
+            $summary['average_progress'] = round($progressSum / $summary['total_students'], 1);
+            $summary['average_growth_score'] = round($growthScoreSum / $summary['total_students'], 1);
         }
 
         return response()->json([
@@ -571,7 +709,7 @@ class LearningProgressController extends Controller
     }
 
     /**
-     * پنل ادمین: گزارش ۳۶۰ درجه، نمودارهای چندبعدی و پرونده کوچینگ یک دانشجو
+     * پنل ادمین: پرونده جامع ۳۶۰ درجه یک دانشجو (دوره‌ها، بوت‌کمپ‌ها، پادکست‌ها، کتاب‌ها و مشاوره‌ها)
      * GET /api/v1/admin/learning/students/{userId}
      */
     public function adminStudentDetailReport(Request $request, $userId)
@@ -588,6 +726,11 @@ class LearningProgressController extends Controller
             ->get()
             ->unique('product_id')
             ->values();
+
+        $allUserActivities = LearningActivity::with('product')
+            ->where('user_id', $user->id)
+            ->orderByDesc('created_at')
+            ->get();
 
         $coursesReport = [];
         $now = Carbon::now();
@@ -614,12 +757,11 @@ class LearningProgressController extends Controller
                 ->get()
                 ->avg('user_max');
 
-            $activities = LearningActivity::where('user_id', $user->id)
+            $activities = $allUserActivities
                 ->where('product_id', $productId)
-                ->orderBy('created_at')
-                ->get();
+                ->sortBy('created_at')
+                ->values();
 
-            // ۱. سری نمودار روند پیشرفت
             $chartSeries = [
                 [
                     'date'       => $order->created_at?->format('Y-m-d'),
@@ -638,7 +780,6 @@ class LearningProgressController extends Controller
                 }
             }
 
-            // ۲. نمودار ضربان مطالعه ۱۴ روز اخیر این دانشجو
             $dailyPulse = [];
             for ($i = 13; $i >= 0; $i--) {
                 $dayStr = $now->copy()->subDays($i)->format('Y-m-d');
@@ -654,31 +795,6 @@ class LearningProgressController extends Controller
                 ];
             }
 
-            // ۳. توزیع ساعات مطالعه (صبح، عصر، شب، نیمه‌شب)
-            $timeBuckets = [
-                'morning'   => 0, // 06 تا 12
-                'afternoon' => 0, // 12 تا 18
-                'evening'   => 0, // 18 تا 24
-                'night'     => 0, // 00 تا 06
-            ];
-
-            foreach ($activities as $act) {
-                $hour = isset($act->meta['hour'])
-                    ? (int) $act->meta['hour']
-                    : (int) $act->created_at->format('H');
-
-                if ($hour >= 6 && $hour < 12) {
-                    $timeBuckets['morning']++;
-                } elseif ($hour >= 12 && $hour < 18) {
-                    $timeBuckets['afternoon']++;
-                } elseif ($hour >= 18 && $hour < 24) {
-                    $timeBuckets['evening']++;
-                } else {
-                    $timeBuckets['night']++;
-                }
-            }
-
-            // ۴. تحلیل ریز جلسات (درصد، دقیقه و دفعات بازبینی هر جلسه)
             $rewatchByEpisode = $activities
                 ->where('action_type', 'rewatched_episode')
                 ->groupBy('episode_id')
@@ -700,7 +816,6 @@ class LearningProgressController extends Controller
                 ];
             })->values();
 
-            // ۵. یادداشت‌ها، برنامه اقدام و سوابق حضور ثبت‌شده توسط کوچ/منتور
             $coachingNotes = $activities
                 ->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'attended_bootcamp', 'attended_online_session', 'bootcamp_evaluation'])
                 ->sortByDesc('created_at')
@@ -746,21 +861,51 @@ class LearningProgressController extends Controller
                 'recommended_action'  => $growthMetrics['recommended_action'],
                 'chart_series'        => $chartSeries,
                 'daily_pulse'         => $dailyPulse,
-                'time_buckets'        => $timeBuckets,
                 'episodes_breakdown'  => $episodesBreakdown,
                 'coaching_notes'      => $coachingNotes,
-                'timeline'            => $activities
-                    ->where('action_type', '!=', 'study_pulse')
-                    ->sortByDesc('created_at')
-                    ->values()
-                    ->map(fn($a) => [
-                        'id'          => $a->id,
-                        'action_type' => $a->action_type,
-                        'description' => $a->description,
-                        'meta'        => $a->meta,
-                        'created_at'  => $a->created_at->toIso8601String(),
-                    ]),
             ];
+        }
+
+        // تایم‌لاین یکپارچه کل رفتارهای دانشجو (دوره + پادکست + کتاب + بوت‌کمپ + کوچینگ)
+        $unifiedTimeline = $allUserActivities
+            ->where('action_type', '!=', 'study_pulse')
+            ->values()
+            ->map(fn($a) => [
+                'id'            => $a->id,
+                'product_id'    => $a->product_id,
+                'product_title' => $a->product?->title ?? ($a->meta['program_title'] ?? null),
+                'action_type'   => $a->action_type,
+                'description'   => $a->description,
+                'meta'          => $a->meta,
+                'created_at'    => $a->created_at->toIso8601String(),
+            ]);
+
+        // فعالیت‌های پادکست نیوپاد
+        $podcastActivities = $allUserActivities
+            ->whereIn('action_type', ['played_podcast', 'downloaded_podcast'])
+            ->values()
+            ->map(fn($a) => [
+                'id'          => $a->id,
+                'action_type' => $a->action_type,
+                'description' => $a->description,
+                'meta'        => $a->meta,
+                'created_at'  => $a->created_at->toIso8601String(),
+            ]);
+
+        // تاریخچه مشاوره‌ها در صورت وجود
+        $consultations = [];
+        if (class_exists(ConsultationBooking::class) && Schema::hasTable('consultation_bookings')) {
+            $consultations = ConsultationBooking::where('user_id', $user->id)
+                ->orderByDesc('created_at')
+                ->get()
+                ->map(fn($c) => [
+                    'id'          => $c->id,
+                    'status'      => $c->status ?? 'pending',
+                    'topic'       => $c->topic ?? ($c->notes ?? 'جلسه مشاوره'),
+                    'booked_date' => $c->booked_date ?? $c->created_at?->toIso8601String(),
+                    'created_at'  => $c->created_at?->toIso8601String(),
+                ])
+                ->values();
         }
 
         return response()->json([
@@ -770,11 +915,16 @@ class LearningProgressController extends Controller
                 'full_name'        => $user->full_name ?? 'کاربر',
                 'mobile'           => $user->mobile,
                 'total_programs'   => count($coursesReport),
+                'podcast_count'    => $podcastActivities->count(),
+                'consultations_count' => count($consultations),
                 'avg_growth_score' => count($coursesReport) > 0
                     ? round(collect($coursesReport)->avg('growth_score'), 1)
                     : 0,
             ],
-            'courses' => $coursesReport,
+            'courses'            => $coursesReport,
+            'podcast_activities' => $podcastActivities,
+            'consultations'      => $consultations,
+            'unified_timeline'   => $unifiedTimeline,
         ]);
     }
 
