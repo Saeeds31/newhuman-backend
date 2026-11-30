@@ -1149,6 +1149,8 @@ class LearningProgressController extends Controller
             'podcast_activities' => $podcastActivities,
             'media_audit'        => $mediaAudit,
             'prescribed_tasks'   => $prescribedTasks,
+            'media_audit'        => $mediaAudit,
+            'prescribed_tasks'   => $prescribedTasks,
             'consultations'      => $consultations,
             'unified_timeline'   => $unifiedTimeline,
         ]);
