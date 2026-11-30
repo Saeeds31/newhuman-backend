@@ -154,7 +154,7 @@ class LearningProgressController extends Controller
         if (!$hasAnyPrior) {
             LearningActivity::create([
                 'user_id'     => $user->id,
-                'product_id'  => $data['product_id'],
+                'product_id'  => !empty($data['product_id']) ? (int) $data['product_id'] : null,
                 'episode_id'  => $data['episode_id'],
                 'action_type' => 'started_course',
                 'description' => 'شروع یادگیری دوره',
@@ -198,7 +198,7 @@ class LearningProgressController extends Controller
         if ($deltaSeconds >= 25) {
             LearningActivity::create([
                 'user_id'     => $user->id,
-                'product_id'  => $data['product_id'],
+                'product_id'  => !empty($data['product_id']) ? (int) $data['product_id'] : null,
                 'episode_id'  => $data['episode_id'],
                 'action_type' => 'study_pulse',
                 'description' => "مطالعه {$title}",
@@ -222,7 +222,7 @@ class LearningProgressController extends Controller
             if (!$recentRewatch) {
                 LearningActivity::create([
                     'user_id'     => $user->id,
-                    'product_id'  => $data['product_id'],
+                    'product_id'  => !empty($data['product_id']) ? (int) $data['product_id'] : null,
                     'episode_id'  => $data['episode_id'],
                     'action_type' => 'rewatched_episode',
                     'description' => "بازبینی مجدد {$title}",
@@ -238,7 +238,7 @@ class LearningProgressController extends Controller
         if (!$wasCompleted && $data['is_completed']) {
             LearningActivity::create([
                 'user_id'     => $user->id,
-                'product_id'  => $data['product_id'],
+                'product_id'  => !empty($data['product_id']) ? (int) $data['product_id'] : null,
                 'episode_id'  => $data['episode_id'],
                 'action_type' => 'completed_episode',
                 'description' => "تکمیل {$title}",
@@ -276,7 +276,16 @@ class LearningProgressController extends Controller
             'viewed_program_details',
             'viewed_podcast',
             'played_podcast',
+            'podcast_progress',
+            'completed_podcast',
+            'rewatched_podcast',
             'downloaded_podcast',
+            'viewed_newtalk',
+            'played_newtalk',
+            'newtalk_progress',
+            'completed_newtalk',
+            'rewatched_newtalk',
+            'downloaded_newtalk',
             'viewed_episode',
             'downloaded_book',
             'booked_consultation',
@@ -298,10 +307,19 @@ class LearningProgressController extends Controller
             'submitted_exercise'     => 'ارسال تمرین / کاربرگ رشد',
             'note_taken'             => 'ثبت یادداشت شخصی در حین یادگیری',
             'viewed_program_details' => 'مشاهده جزئیات بوت‌کمپ یا دوره آنلاین',
-            'viewed_podcast'         => 'مشاهده اپیزود پادکست (نیوپاد)',
-            'played_podcast'         => 'گوش دادن به اپیزود پادکست (نیوپاد)',
+            'viewed_podcast'         => 'مشاهده صفحه پادکست (نیوپاد)',
+            'played_podcast'         => 'شروع پخش پادکست (نیوپاد)',
+            'podcast_progress'       => 'پالس پیشرفت گوش دادن به پادکست (نیوپاد)',
+            'completed_podcast'      => 'تکمیل کامل پادکست (نیوپاد)',
+            'rewatched_podcast'      => 'گوش دادن مجدد (تکرار) پادکست (نیوپاد)',
+            'downloaded_podcast'     => 'دانلود فایل پادکست (نیوپاد)',
+            'viewed_newtalk'         => 'مشاهده صفحه نیوتاک',
+            'played_newtalk'         => 'شروع تماشا/پخش نیوتاک',
+            'newtalk_progress'       => 'پالس پیشرفت تماشای نیوتاک',
+            'completed_newtalk'      => 'تکمیل کامل نیوتاک',
+            'rewatched_newtalk'      => 'تماشای مجدد (بازبینی) نیوتاک',
+            'downloaded_newtalk'     => 'دانلود فایل نیوتاک',
             'viewed_episode'         => 'مشاهده جلسه دوره آموزشی',
-            'downloaded_podcast'     => 'دانلود اپیزود پادکست (نیوپاد)',
             'downloaded_book'        => 'دانلود نسخه الکترونیکی کتاب',
             'booked_consultation'    => 'ثبت درخواست جلسه مشاوره / کوچینگ',
         ];
@@ -309,18 +327,54 @@ class LearningProgressController extends Controller
         $now = Carbon::now();
         $productId = !empty($data['product_id']) ? (int) $data['product_id'] : null;
         $episodeId = $data['episode_id'] ?? null;
+        $incomingMeta = $data['meta'] ?? [];
+        $itemKey = (string) ($incomingMeta['media_id'] ?? $incomingMeta['slug'] ?? $episodeId ?? $productId ?? '');
 
-        // جلوگیری از ثبت تکراری رویدادهای بازدید/پخش در بازه کوتاه 30 دقیقه‌ای
-        if (in_array($data['action_type'], ['viewed_program_details', 'played_podcast'], true)) {
+        // تشخیص خودکار تکرار / بازبینی مجدد برای نیوپاد و نیوتاک وقتی قبلاً تکمیل شده یا بیش از ۶ ساعت از پخش قبلی گذشته باشد
+        if (in_array($data['action_type'], ['played_podcast', 'played_newtalk'], true) && $itemKey !== '') {
+            $isPodcast = $data['action_type'] === 'played_podcast';
+            $completedType = $isPodcast ? 'completed_podcast' : 'completed_newtalk';
+            $rewatchType = $isPodcast ? 'rewatched_podcast' : 'rewatched_newtalk';
+
+            $alreadyPlayed = LearningActivity::where('user_id', $user->id)
+                ->whereIn('action_type', [$data['action_type'], $completedType])
+                ->where(function ($q) use ($episodeId, $itemKey) {
+                    if ($episodeId !== null) {
+                        $q->where('episode_id', $episodeId);
+                    }
+                    $q->orWhere('meta->media_id', $itemKey)
+                      ->orWhere('meta->slug', $itemKey);
+                })
+                ->orderByDesc('created_at')
+                ->first();
+
+            if ($alreadyPlayed && $alreadyPlayed->created_at->lt($now->copy()->subMinutes(20))) {
+                $data['action_type'] = $rewatchType;
+                $titleLabel = $incomingMeta['title'] ?? ($isPodcast ? 'پادکست نیوپاد' : 'نیوتاک');
+                $data['description'] = ($isPodcast ? 'گوش دادن مجدد به نیوپاد: ' : 'تماشای مجدد نیوتاک: ') . $titleLabel;
+            }
+        }
+
+        // جلوگیری از ثبت تکراری رویدادهای بازدید/پخش در بازه کوتاه 15 دقیقه‌ای
+        if (in_array($data['action_type'], ['viewed_program_details', 'viewed_podcast', 'viewed_newtalk', 'played_podcast', 'played_newtalk'], true)) {
             $duplicateQuery = LearningActivity::where('user_id', $user->id)
                 ->where('action_type', $data['action_type'])
-                ->where('created_at', '>=', $now->copy()->subMinutes(30));
+                ->where('created_at', '>=', $now->copy()->subMinutes(15));
 
             if ($productId !== null) {
                 $duplicateQuery->where('product_id', $productId);
             }
             if ($episodeId !== null) {
                 $duplicateQuery->where('episode_id', $episodeId);
+            }
+            if ($itemKey !== '') {
+                $duplicateQuery->where(function ($q) use ($episodeId, $itemKey) {
+                    if ($episodeId !== null) {
+                        $q->where('episode_id', $episodeId);
+                    }
+                    $q->orWhere('meta->media_id', $itemKey)
+                      ->orWhere('meta->slug', $itemKey);
+                });
             }
 
             if ($duplicateQuery->exists()) {
@@ -598,9 +652,12 @@ class LearningProgressController extends Controller
                 continue;
             }
 
-            $podcastCount = (int) $userActivities->whereIn('action_type', ['played_podcast', 'downloaded_podcast'])->sum('total');
+            $podcastCount = (int) $userActivities->whereIn('action_type', [
+                'played_podcast', 'completed_podcast', 'rewatched_podcast', 'downloaded_podcast',
+                'played_newtalk', 'completed_newtalk', 'rewatched_newtalk', 'downloaded_newtalk'
+            ])->sum('total');
             $bookDownloadsCount = (int) $userActivities->where('action_type', 'downloaded_book')->sum('total');
-            $coachNotesTotal = (int) $userActivities->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
+            $coachNotesTotal = (int) $userActivities->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'prescribed_task', 'bootcamp_evaluation'])->sum('total');
             $consultationsCount = (int) ($consultationsByUser->get($userId, 0));
 
             $avgProgress = count($learningPercentages) > 0
@@ -873,23 +930,181 @@ class LearningProgressController extends Controller
             ];
         }
 
-        // تایم‌لاین یکپارچه کل رفتارهای دانشجو (دوره + پادکست + کتاب + بوت‌کمپ + کوچینگ)
+        // تایم‌لاین یکپارچه کل رفتارهای دانشجو (دوره + نیوپاد + نیوتاک + کتاب + بوت‌کمپ + کوچینگ)
         $unifiedTimeline = $allUserActivities
-            ->where('action_type', '!=', 'study_pulse')
+            ->whereNotIn('action_type', ['study_pulse', 'podcast_progress', 'newtalk_progress'])
             ->values()
             ->map(fn($a) => [
                 'id'            => $a->id,
                 'product_id'    => $a->product_id,
-                'product_title' => $a->product?->title ?? ($a->meta['program_title'] ?? null),
+                'product_title' => $a->product?->title ?? ($a->meta['program_title'] ?? ($a->meta['title'] ?? null)),
                 'action_type'   => $a->action_type,
                 'description'   => $a->description,
                 'meta'          => $a->meta,
                 'created_at'    => $a->created_at->toIso8601String(),
             ]);
 
-        // فعالیت‌های پادکست نیوپاد
+        // تجمیع هوشمند و راستی‌آزمایی نیوپاد و نیوتاک (دانلود در برابر گوش دادن/تماشای واقعی + دفعات تکرار)
+        $mediaActs = $allUserActivities->whereIn('action_type', [
+            'viewed_podcast', 'played_podcast', 'podcast_progress', 'completed_podcast', 'rewatched_podcast', 'downloaded_podcast',
+            'viewed_newtalk', 'played_newtalk', 'newtalk_progress', 'completed_newtalk', 'rewatched_newtalk', 'downloaded_newtalk',
+        ]);
+
+        $mediaGroups = [];
+        foreach ($mediaActs as $act) {
+            $m = is_array($act->meta) ? $act->meta : [];
+            $isNewtalk = str_contains($act->action_type, 'newtalk') || (($m['media_type'] ?? '') === 'newtalk');
+            $typeKey = $isNewtalk ? 'newtalk' : 'newpad';
+            $rawId = (string) ($m['media_id'] ?? $m['slug'] ?? $act->episode_id ?? $act->product_id ?? '');
+            $title = trim((string) ($m['title'] ?? preg_replace('/^(مشاهده صفحه پادکست \(نیوپاد\):|شروع پخش پادکست \(نیوپاد\):|گوش دادن به پادکست:|دانلود پادکست:|مشاهده نیوتاک:|تماشای نیوتاک:|دانلود نیوتاک:)\s*/u', '', (string) $act->description)));
+            if ($title === '') {
+                $title = $isNewtalk ? 'اپیزود نیوتاک' : 'اپیزود نیوپاد';
+            }
+            $groupKey = $typeKey . ':' . ($rawId !== '' ? $rawId : md5($title));
+
+            if (!isset($mediaGroups[$groupKey])) {
+                $mediaGroups[$groupKey] = [
+                    'key'              => $groupKey,
+                    'media_type'       => $typeKey,
+                    'media_type_label' => $isNewtalk ? 'نیوتاک' : 'نیوپاد',
+                    'media_id'         => $rawId ?: null,
+                    'slug'             => $m['slug'] ?? null,
+                    'title'            => $title,
+                    'viewed_count'     => 0,
+                    'play_count'       => 0,
+                    'replay_count'     => 0,
+                    'download_count'   => 0,
+                    'max_progress'     => 0,
+                    'watched_seconds'  => 0,
+                    'duration_seconds' => 0,
+                    'is_completed'     => false,
+                    'last_activity_at' => $act->created_at->toIso8601String(),
+                ];
+            }
+
+            if ($act->created_at->toIso8601String() > $mediaGroups[$groupKey]['last_activity_at']) {
+                $mediaGroups[$groupKey]['last_activity_at'] = $act->created_at->toIso8601String();
+            }
+
+            if (in_array($act->action_type, ['viewed_podcast', 'viewed_newtalk'], true)) {
+                $mediaGroups[$groupKey]['viewed_count']++;
+            }
+            if (in_array($act->action_type, ['played_podcast', 'played_newtalk'], true)) {
+                $mediaGroups[$groupKey]['play_count']++;
+            }
+            if (in_array($act->action_type, ['rewatched_podcast', 'rewatched_newtalk'], true)) {
+                $mediaGroups[$groupKey]['replay_count']++;
+                $mediaGroups[$groupKey]['play_count']++;
+            }
+            if (in_array($act->action_type, ['downloaded_podcast', 'downloaded_newtalk'], true)) {
+                $mediaGroups[$groupKey]['download_count']++;
+            }
+            if (in_array($act->action_type, ['completed_podcast', 'completed_newtalk'], true)) {
+                $mediaGroups[$groupKey]['is_completed'] = true;
+                $mediaGroups[$groupKey]['max_progress'] = 100;
+            }
+
+            $pct = (int) ($m['progress_percentage'] ?? 0);
+            if ($pct > $mediaGroups[$groupKey]['max_progress']) {
+                $mediaGroups[$groupKey]['max_progress'] = min(100, $pct);
+            }
+            if ($mediaGroups[$groupKey]['max_progress'] >= 90) {
+                $mediaGroups[$groupKey]['is_completed'] = true;
+            }
+
+            $wSec = (int) ($m['watched_seconds'] ?? 0);
+            $dDelta = (int) ($m['delta_seconds'] ?? 0);
+            if ($wSec > $mediaGroups[$groupKey]['watched_seconds']) {
+                $mediaGroups[$groupKey]['watched_seconds'] = $wSec;
+            } elseif ($dDelta > 0) {
+                $mediaGroups[$groupKey]['watched_seconds'] += $dDelta;
+            }
+
+            $dur = (int) ($m['duration_seconds'] ?? 0);
+            if ($dur > $mediaGroups[$groupKey]['duration_seconds']) {
+                $mediaGroups[$groupKey]['duration_seconds'] = $dur;
+            }
+        }
+
+        $mediaAudit = collect(array_values($mediaGroups))->map(function ($item) {
+            $watchedMin = (int) round($item['watched_seconds'] / 60);
+            $durationMin = (int) round($item['duration_seconds'] / 60);
+            if ($watchedMin === 0 && $item['watched_seconds'] > 0) {
+                $watchedMin = 1;
+            }
+
+            if ($item['is_completed'] || $item['max_progress'] >= 85) {
+                $verdictCode = 'completed';
+                $verdictLabel = $item['media_type'] === 'newtalk' ? 'تماشای کامل تأیید شد' : 'شنیدن کامل تأیید شد';
+            } elseif ($item['download_count'] > 0 && $item['max_progress'] < 15 && $item['watched_seconds'] < 30) {
+                $verdictCode = 'downloaded_only';
+                $verdictLabel = 'فقط دانلود کرده (پخش واقعی ثبت نشده)';
+            } elseif ($item['max_progress'] > 0 || $item['watched_seconds'] >= 15 || $item['play_count'] > 0) {
+                $verdictCode = 'in_progress';
+                $verdictLabel = 'در حال مطالعه / نیمه‌تمام';
+            } else {
+                $verdictCode = 'viewed_only';
+                $verdictLabel = 'فقط صفحه را باز کرده';
+            }
+
+            $item['watched_minutes'] = $watchedMin;
+            $item['duration_minutes'] = $durationMin;
+            $item['verdict_code'] = $verdictCode;
+            $item['verdict_label'] = $verdictLabel;
+            return $item;
+        })->sortByDesc('last_activity_at')->values();
+
+        // تکالیف و تجویزهای دکتر با بررسی خودکار انجام شدن توسط دانشجو
+        $prescribedTasks = $allUserActivities
+            ->where('action_type', 'prescribed_task')
+            ->sortByDesc('created_at')
+            ->values()
+            ->map(function ($task) use ($mediaAudit, $coursesReport) {
+                $m = is_array($task->meta) ? $task->meta : [];
+                $targetType = $m['target_type'] ?? 'custom';
+                $targetTitle = mb_strtolower(trim((string) ($m['target_title'] ?? $m['note'] ?? '')));
+                $autoCompleted = (bool) ($m['manual_completed'] ?? false);
+                $progressEvidence = null;
+
+                if (!$autoCompleted && $targetTitle !== '') {
+                    if (in_array($targetType, ['newpad', 'newtalk', 'media'], true)) {
+                        $matchedMedia = $mediaAudit->first(function ($item) use ($targetTitle) {
+                            return str_contains(mb_strtolower($item['title']), $targetTitle)
+                                || str_contains($targetTitle, mb_strtolower($item['title']));
+                        });
+                        if ($matchedMedia) {
+                            $progressEvidence = $matchedMedia['max_progress'] . '% (' . $matchedMedia['verdict_label'] . ')';
+                            if ($matchedMedia['max_progress'] >= 70 || $matchedMedia['is_completed']) {
+                                $autoCompleted = true;
+                            }
+                        }
+                    } elseif ($targetType === 'course') {
+                        $matchedCourse = collect($coursesReport)->first(function ($c) use ($targetTitle) {
+                            return str_contains(mb_strtolower($c['product_title']), $targetTitle);
+                        });
+                        if ($matchedCourse && ($matchedCourse['progress_percentage'] ?? 0) >= 80) {
+                            $autoCompleted = true;
+                            $progressEvidence = $matchedCourse['progress_percentage'] . '% پیشرفت دوره';
+                        }
+                    }
+                }
+
+                return [
+                    'id'                => $task->id,
+                    'description'       => $task->description,
+                    'meta'              => $m,
+                    'is_completed'      => $autoCompleted,
+                    'progress_evidence' => $progressEvidence,
+                    'created_at'        => $task->created_at->toIso8601String(),
+                ];
+            });
+
+        // فعالیت‌های پادکست نیوپاد و نیوتاک (سازگاری با نسخه قبلی + داده‌های جدید)
         $podcastActivities = $allUserActivities
-            ->whereIn('action_type', ['played_podcast', 'downloaded_podcast'])
+            ->whereIn('action_type', [
+                'played_podcast', 'completed_podcast', 'rewatched_podcast', 'downloaded_podcast',
+                'played_newtalk', 'completed_newtalk', 'rewatched_newtalk', 'downloaded_newtalk'
+            ])
             ->values()
             ->map(fn($a) => [
                 'id'          => $a->id,
@@ -932,6 +1147,8 @@ class LearningProgressController extends Controller
             ],
             'courses'            => $coursesReport,
             'podcast_activities' => $podcastActivities,
+            'media_audit'        => $mediaAudit,
+            'prescribed_tasks'   => $prescribedTasks,
             'consultations'      => $consultations,
             'unified_timeline'   => $unifiedTimeline,
         ]);
@@ -947,16 +1164,19 @@ class LearningProgressController extends Controller
         $student = User::findOrFail($userId);
 
         $data = $request->validate([
-            'product_id'  => 'required|integer',
-            'action_type' => 'required|string|in:coach_note,action_plan_assigned,attended_bootcamp,attended_online_session,bootcamp_evaluation',
-            'note'        => 'required|string|max:1000',
-            'score'       => 'nullable|integer|min:0|max:100',
-            'due_date'    => 'nullable|string|max:50',
+            'product_id'   => 'nullable|integer',
+            'action_type'  => 'required|string|in:coach_note,action_plan_assigned,prescribed_task,attended_bootcamp,attended_online_session,bootcamp_evaluation',
+            'note'         => 'required|string|max:1000',
+            'score'        => 'nullable|integer|min:0|max:100',
+            'due_date'     => 'nullable|string|max:50',
+            'target_type'  => 'nullable|string|in:newpad,newtalk,course,webinar,custom',
+            'target_title' => 'nullable|string|max:255',
         ]);
 
         $prefixes = [
             'coach_note'              => 'یادداشت کوچینگ',
             'action_plan_assigned'    => 'برنامه اقدام رشد (Action Plan)',
+            'prescribed_task'         => 'تجویز و تکلیف دکتر',
             'attended_bootcamp'       => 'ثبت حضور در بوت‌کمپ حضوری',
             'attended_online_session' => 'ثبت حضور در جلسه آنلاین/وبینار',
             'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
@@ -966,7 +1186,7 @@ class LearningProgressController extends Controller
 
         $activity = LearningActivity::create([
             'user_id'     => $student->id,
-            'product_id'  => $data['product_id'],
+            'product_id'  => !empty($data['product_id']) ? (int) $data['product_id'] : null,
             'action_type' => $data['action_type'],
             'description' => $description,
             'meta'        => [
@@ -974,7 +1194,9 @@ class LearningProgressController extends Controller
                 'coach_name' => $admin?->full_name ?? 'مدیر / کوچ',
                 'note'       => $data['note'],
                 'score'      => $data['score'] ?? null,
-                'due_date'   => $data['due_date'] ?? null,
+                'due_date'     => $data['due_date'] ?? null,
+                'target_type'  => $data['target_type'] ?? 'custom',
+                'target_title' => $data['target_title'] ?? null,
             ],
         ]);
 
