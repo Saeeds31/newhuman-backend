@@ -36,6 +36,10 @@ class User extends Authenticatable
         'birth_date' => 'date',
     ];
 
+    protected $appends = [
+        'avatar_url',
+    ];
+
 
     public function getDisplayName(): string
     {

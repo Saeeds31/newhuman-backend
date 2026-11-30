@@ -23,6 +23,46 @@ class UsersController extends Controller
             'permissions' => $permissions
         ]);
     }
+    
+    public function uploadAvatar(Request $request)
+    {
+        $user = $request->user();
+        $request->validate([
+            'avatar' => 'required|image|mimes:jpg,jpeg,png,webp|max:5120',
+        ]);
+
+        $file = $request->file('avatar');
+        $dir = public_path('storage_public/avatars');
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+
+        if (!empty($user->avatar) && str_starts_with(ltrim($user->avatar, '/'), 'storage_public/avatars/')) {
+            $oldPath = public_path(ltrim($user->avatar, '/'));
+            if (is_file($oldPath)) {
+                @unlink($oldPath);
+            }
+        }
+
+        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $ext = 'jpg';
+        }
+        $fileName = 'user_' . $user->id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+        $file->move($dir, $fileName);
+
+        $user->update([
+            'avatar' => 'storage_public/avatars/' . $fileName,
+        ]);
+        $user->refresh();
+
+        return response()->json([
+            'message'    => 'تصویر پروفایل با موفقیت ذخیره شد.',
+            'avatar'     => $user->avatar,
+            'avatar_url' => $user->avatar_url,
+            'user'       => $user,
+        ]);
+    }
     public function updateProfile(Request $request)
     {
         $user = $request->user();

@@ -27,4 +27,5 @@ Route::prefix('v1/front')->group(function () {
 Route::middleware(['auth:sanctum'])->prefix('v1/front')->group(function () {
     Route::get('/user/profile', [UsersController::class, 'userProfile']);
     Route::put('/user/profile', [UsersController::class, 'updateProfile']);
+    Route::post('/user/avatar', [UsersController::class, 'uploadAvatar']);
 });
