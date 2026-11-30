@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 namespace Modules\Orders\Http\Controllers;
 
@@ -274,8 +274,10 @@ class LearningProgressController extends Controller
             'submitted_exercise',
             'note_taken',
             'viewed_program_details',
+            'viewed_podcast',
             'played_podcast',
             'downloaded_podcast',
+            'viewed_episode',
             'downloaded_book',
             'booked_consultation',
         ];
@@ -296,7 +298,9 @@ class LearningProgressController extends Controller
             'submitted_exercise'     => 'ارسال تمرین / کاربرگ رشد',
             'note_taken'             => 'ثبت یادداشت شخصی در حین یادگیری',
             'viewed_program_details' => 'مشاهده جزئیات بوت‌کمپ یا دوره آنلاین',
+            'viewed_podcast'         => 'مشاهده اپیزود پادکست (نیوپاد)',
             'played_podcast'         => 'گوش دادن به اپیزود پادکست (نیوپاد)',
+            'viewed_episode'         => 'مشاهده جلسه دوره آموزشی',
             'downloaded_podcast'     => 'دانلود اپیزود پادکست (نیوپاد)',
             'downloaded_book'        => 'دانلود نسخه الکترونیکی کتاب',
             'booked_consultation'    => 'ثبت درخواست جلسه مشاوره / کوچینگ',
@@ -563,7 +567,7 @@ class LearningProgressController extends Controller
                     'product_title'       => $product->title ?? $product->name,
                     'program_type'        => $programMode['code'],
                     'program_type_label'  => $programMode['label'],
-                    'progress_percentage' => $percentage,
+                    'progress_percentage' => $programMode['code'] === 'recorded' ? $percentage : null,
                     'growth_score'        => $metrics['growth_score'],
                     'attendance_count'    => $attendanceCount,
                     'purchased_at'        => $order->created_at?->toIso8601String(),
@@ -675,6 +679,7 @@ class LearningProgressController extends Controller
             $studentsList[] = [
                 'user_id'              => $user->id,
                 'full_name'            => $user->full_name ?? 'کاربر بدون نام',
+                'avatar'               => $user->avatar ?? $user->profile_image ?? $user->image ?? null,
                 'mobile'               => $user->mobile,
                 'programs'             => $programs,
                 'programs_count'       => count($programs),
@@ -851,7 +856,7 @@ class LearningProgressController extends Controller
                 'program_type_label'  => $programMode['label'],
                 'purchased_at'        => $order->created_at?->toIso8601String(),
                 'days_since_purchase' => $order->created_at ? $order->created_at->diffInDays($now) : 0,
-                'progress_percentage' => $percentage,
+                'progress_percentage' => $programMode['code'] === 'recorded' ? $percentage : null,
                 'cohort_average'      => round($cohortAverage, 1),
                 'completed_episodes'  => $progressRows->where('is_completed', true)->count(),
                 'watched_minutes'     => $watchedMinutes,
@@ -913,6 +918,7 @@ class LearningProgressController extends Controller
             'student' => [
                 'id'               => $user->id,
                 'full_name'        => $user->full_name ?? 'کاربر',
+                'avatar'           => $user->avatar ?? $user->profile_image ?? $user->image ?? null,
                 'mobile'           => $user->mobile,
                 'total_programs'   => count($coursesReport),
                 'podcast_count'    => $podcastActivities->count(),
