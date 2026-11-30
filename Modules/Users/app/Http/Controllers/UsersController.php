@@ -32,13 +32,13 @@ class UsersController extends Controller
         ]);
 
         $file = $request->file('avatar');
-        $dir = public_path('storage_public/avatars');
+        $webRoot = is_file(base_path('index.php')) ? base_path() : public_path(); $dir = $webRoot . '/storage_public/avatars';
         if (!is_dir($dir)) {
             @mkdir($dir, 0775, true);
         }
 
         if (!empty($user->avatar) && str_starts_with(ltrim($user->avatar, '/'), 'storage_public/avatars/')) {
-            $oldPath = public_path(ltrim($user->avatar, '/'));
+            $oldPath = $webRoot . '/' . ltrim($user->avatar, '/');
             if (is_file($oldPath)) {
                 @unlink($oldPath);
             }
@@ -84,7 +84,7 @@ class UsersController extends Controller
         // آپلود فایل آواتار یا ذخیره مقدار ارسالی
         if ($request->hasFile('avatar')) {
             $file = $request->file('avatar');
-            $dir = public_path('storage_public/avatars');
+            $webRoot = is_file(base_path('index.php')) ? base_path() : public_path(); $dir = $webRoot . '/storage_public/avatars';
             if (!is_dir($dir)) {
                 @mkdir($dir, 0775, true);
             }
