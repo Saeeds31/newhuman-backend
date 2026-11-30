@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 namespace Modules\Users\Models;
 
@@ -23,7 +23,9 @@ class User extends Authenticatable
         'mobile',
         'password',
         'national_code',
-        'birth_date',\n        'avatar',\n    ];
+        'birth_date',
+        'avatar',
+    ];
 
     protected $hidden = [
         'password',
@@ -85,16 +87,16 @@ class User extends Authenticatable
 
     public function getAvatarUrlAttribute(): ?string
     {
-        if (empty(\->avatar)) {
+        if (empty($this->avatar)) {
             return null;
         }
-        if (preg_match('/^https?:\/\//i', \->avatar) || str_starts_with(\->avatar, 'data:image/')) {
-            return \->avatar;
+        if (preg_match('/^https?:\/\//i', $this->avatar) || str_starts_with($this->avatar, 'data:image/')) {
+            return $this->avatar;
         }
-        \ = ltrim(\->avatar, '/');
-        if (!str_starts_with(\, 'storage_public/')) {
-            \ = 'storage_public/' . \;
+        $path = ltrim($this->avatar, '/');
+        if (!str_starts_with($path, 'storage_public/')) {
+            $path = 'storage_public/' . $path;
         }
-        return rtrim(config('app.url') ?: 'https://api.ehsanamirian.com', '/') . '/' . \;
+        return rtrim(config('app.url') ?: 'https://api.ehsanamirian.com', '/') . '/' . $path;
     }
 }

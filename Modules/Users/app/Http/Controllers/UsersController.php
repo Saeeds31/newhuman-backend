@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 namespace Modules\Users\Http\Controllers;
 
