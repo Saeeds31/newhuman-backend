@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 
 namespace Modules\Orders\Http\Controllers;
 
@@ -680,6 +680,8 @@ class LearningProgressController extends Controller
                 'user_id'              => $user->id,
                 'full_name'            => $user->full_name ?? 'کاربر بدون نام',
                 'avatar'               => $user->avatar ?? $user->profile_image ?? $user->image ?? null,
+                'avatar_url'           => $user->avatar_url ?? ($user->avatar ? 'https://api.ehsanamirian.com/' . ltrim($user->avatar, '/') : null),
+                'avatar'               => $user->avatar ?? $user->profile_image ?? $user->image ?? null,
                 'mobile'               => $user->mobile,
                 'programs'             => $programs,
                 'programs_count'       => count($programs),
@@ -918,6 +920,7 @@ class LearningProgressController extends Controller
             'student' => [
                 'id'               => $user->id,
                 'full_name'        => $user->full_name ?? 'کاربر',
+                'avatar_url'       => $user->avatar_url ?? ($user->avatar ? 'https://api.ehsanamirian.com/' . ltrim($user->avatar, '/') : null),
                 'avatar'           => $user->avatar ?? $user->profile_image ?? $user->image ?? null,
                 'mobile'           => $user->mobile,
                 'total_programs'   => count($coursesReport),
