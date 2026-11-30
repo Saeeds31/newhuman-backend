@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 namespace Modules\Users\Models;
 
@@ -23,8 +23,7 @@ class User extends Authenticatable
         'mobile',
         'password',
         'national_code',
-        'birth_date',
-    ];
+        'birth_date',\n        'avatar',\n    ];
 
     protected $hidden = [
         'password',
@@ -82,5 +81,20 @@ class User extends Authenticatable
             'without_wallet'  => self::doesntHave('wallet')->count(),
             'today_registered' => self::whereDate('created_at', today())->count(),
         ];
+    }
+
+    public function getAvatarUrlAttribute(): ?string
+    {
+        if (empty(\->avatar)) {
+            return null;
+        }
+        if (preg_match('/^https?:\/\//i', \->avatar) || str_starts_with(\->avatar, 'data:image/')) {
+            return \->avatar;
+        }
+        \ = ltrim(\->avatar, '/');
+        if (!str_starts_with(\, 'storage_public/')) {
+            \ = 'storage_public/' . \;
+        }
+        return rtrim(config('app.url') ?: 'https://api.ehsanamirian.com', '/') . '/' . \;
     }
 }

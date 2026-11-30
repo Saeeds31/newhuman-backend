@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 
 namespace Modules\Users\Http\Controllers;
 
@@ -41,8 +41,32 @@ class UsersController extends Controller
             unset($validated['password']); // اگر نبود، حذفش کنیم تا مقدار قبلی تغییر نکنه
         }
 
-        // بروزرسانی کاربر
-        $user->update($validated);
+        // آپلود فایل آواتار یا ذخیره مقدار ارسالی
+        if ($request->hasFile('avatar')) {
+            $file = $request->file('avatar');
+            $dir = public_path('storage_public/avatars');
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0775, true);
+            }
+            $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                $ext = 'jpg';
+            }
+            $fileName = 'user_' . $user->id . '_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            $file->move($dir, $fileName);
+            $validated['avatar'] = 'storage_public/avatars/' . $fileName;
+        } elseif ($request->filled('avatar')) {
+            $validated['avatar'] = $request->input('avatar');
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'avatar')) {
+            $user->update($validated);
+        } elseif (!empty($validated)) {
+            $safeFields = array_diff_key($validated, ['avatar' => true]);
+            if (!empty($safeFields)) {
+                $user->update($safeFields);
+            }
+        }
 
         return response()->json([
             'message' => 'پروفایل با موفقیت بروزرسانی شد.',
@@ -141,3 +165,4 @@ class UsersController extends Controller
         return response()->json(['message' => 'User deleted successfully']);
     }
 }
+
