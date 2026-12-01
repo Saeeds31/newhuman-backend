@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Modules\Users\Models\User;
 use Carbon\Carbon;
+use Modules\Locations\Models\City;
+use Modules\Locations\Models\Province;
 use Modules\Products\Models\Product;
 
 class Order extends Model
@@ -29,10 +31,20 @@ class Order extends Model
         'receiver_mobile',
         'postal_code',
         'shipping_address',
+        'shipping_method_id',
+        'shipping_method_title',
+        'shipping_pricing_type',
+        'shipping_cost',
+        'province_id',
+        'city_id',
     ];
 
     protected $casts = [
-        'quantity' => 'integer',
+        'quantity'           => 'integer',
+        'shipping_cost'      => 'integer',
+        'shipping_method_id' => 'integer',
+        'province_id'        => 'integer',
+        'city_id'            => 'integer',
     ];
 
     public function getStatusLabelAttribute()
@@ -66,6 +78,21 @@ class Order extends Model
     public function items()
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function shippingMethod()
+    {
+        return $this->belongsTo(ShippingMethod::class, 'shipping_method_id');
+    }
+
+    public function province()
+    {
+        return $this->belongsTo(Province::class, 'province_id');
+    }
+
+    public function city()
+    {
+        return $this->belongsTo(City::class, 'city_id');
     }
 
     public static function dashboardReport()

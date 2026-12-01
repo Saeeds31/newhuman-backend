@@ -14,6 +14,7 @@ use Modules\Orders\Enums\OrderStatus;
 use Modules\Orders\Http\Requests\OrderStoreRequest;
 use Modules\Orders\Http\Requests\OrderUpdateRequest;
 use Modules\Orders\Models\Order;
+use Modules\Orders\Models\ShippingMethod;
 use Modules\Orders\Services\PaymentService;
 use Modules\Products\Models\Product;
 use Modules\Users\Models\User;
@@ -26,7 +27,7 @@ class OrdersController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Order::with(['user', 'product.productType'])->orderByDesc('id');
+        $query = Order::with(['user', 'product.productType', 'province', 'city', 'shippingMethod'])->orderByDesc('id');
 
         if ($search = $request->get('q')) {
             $query->whereHas('user', function ($q) use ($search) {
@@ -50,19 +51,25 @@ class OrdersController extends Controller
     public function store(OrderStoreRequest $request, NotificationService $notifications)
     {
         $data = $request->validate([
-            'user_id'          => 'required|exists:users,id',
-            'product_id'       => 'required|exists:products,id',
-            'quantity'         => 'nullable|integer|min:1',
-            'subtotal'         => 'required|numeric|min:0',
-            'discount_amount'  => 'nullable|numeric|min:0',
-            'total'            => 'required|numeric|min:0',
-            'payment_method'   => 'nullable|string|max:50',
-            'payment_status'   => 'nullable|in:pending,paid,failed',
-            'status'           => 'nullable|in:pending,processing,completed,cancelled',
-            'receiver_name'    => 'nullable|string|max:150',
-            'receiver_mobile'  => 'nullable|string|max:20',
-            'postal_code'      => 'nullable|string|max:20',
-            'shipping_address' => 'nullable|string|max:1000',
+            'user_id'               => 'required|exists:users,id',
+            'product_id'            => 'required|exists:products,id',
+            'quantity'              => 'nullable|integer|min:1',
+            'subtotal'              => 'required|numeric|min:0',
+            'discount_amount'       => 'nullable|numeric|min:0',
+            'total'                 => 'required|numeric|min:0',
+            'payment_method'        => 'nullable|string|max:50',
+            'payment_status'        => 'nullable|in:pending,paid,failed',
+            'status'                => 'nullable|in:pending,processing,completed,cancelled',
+            'receiver_name'         => 'nullable|string|max:150',
+            'receiver_mobile'       => 'nullable|string|max:20',
+            'postal_code'           => 'nullable|string|max:20',
+            'shipping_address'      => 'nullable|string|max:1000',
+            'shipping_method_id'    => 'nullable|exists:shipping_methods,id',
+            'shipping_method_title' => 'nullable|string|max:150',
+            'shipping_pricing_type' => 'nullable|string|max:20',
+            'shipping_cost'         => 'nullable|integer|min:0',
+            'province_id'           => 'nullable|exists:provinces,id',
+            'city_id'               => 'nullable|exists:cities,id',
         ]);
 
         $data['quantity'] = max(1, (int) ($data['quantity'] ?? 1));
@@ -75,7 +82,7 @@ class OrdersController extends Controller
             ['order' => $order->id]
         );
 
-        return response()->json($order->load(['user', 'product']), 201);
+        return response()->json($order->load(['user', 'product', 'province', 'city', 'shippingMethod']), 201);
     }
 
     /**
@@ -86,7 +93,7 @@ class OrdersController extends Controller
         return response()->json([
             'message' => 'جزئیات سفارش',
             'success' => true,
-            'data' => $order->load(['user', 'product.productType'])
+            'data' => $order->load(['user', 'product.productType', 'province', 'city', 'shippingMethod'])
         ]);
     }
 
@@ -96,19 +103,25 @@ class OrdersController extends Controller
     public function update(OrderUpdateRequest $request, Order $order, NotificationService $notifications)
     {
         $data = $request->validate([
-            'user_id'          => 'sometimes|exists:users,id',
-            'product_id'       => 'sometimes|exists:products,id',
-            'quantity'         => 'sometimes|integer|min:1',
-            'subtotal'         => 'sometimes|numeric|min:0',
-            'discount_amount'  => 'nullable|numeric|min:0',
-            'total'            => 'sometimes|numeric|min:0',
-            'payment_method'   => 'nullable|string|max:50',
-            'payment_status'   => 'nullable|in:pending,paid,failed',
-            'status'           => 'nullable|in:pending,processing,shipped,completed,cancelled,canceled',
-            'receiver_name'    => 'nullable|string|max:150',
-            'receiver_mobile'  => 'nullable|string|max:20',
-            'postal_code'      => 'nullable|string|max:20',
-            'shipping_address' => 'nullable|string|max:1000',
+            'user_id'               => 'sometimes|exists:users,id',
+            'product_id'            => 'sometimes|exists:products,id',
+            'quantity'              => 'sometimes|integer|min:1',
+            'subtotal'              => 'sometimes|numeric|min:0',
+            'discount_amount'       => 'nullable|numeric|min:0',
+            'total'                 => 'sometimes|numeric|min:0',
+            'payment_method'        => 'nullable|string|max:50',
+            'payment_status'        => 'nullable|in:pending,paid,failed',
+            'status'                => 'nullable|in:pending,processing,shipped,completed,cancelled,canceled',
+            'receiver_name'         => 'nullable|string|max:150',
+            'receiver_mobile'       => 'nullable|string|max:20',
+            'postal_code'           => 'nullable|string|max:20',
+            'shipping_address'      => 'nullable|string|max:1000',
+            'shipping_method_id'    => 'nullable|exists:shipping_methods,id',
+            'shipping_method_title' => 'nullable|string|max:150',
+            'shipping_pricing_type' => 'nullable|string|max:20',
+            'shipping_cost'         => 'nullable|integer|min:0',
+            'province_id'           => 'nullable|exists:provinces,id',
+            'city_id'               => 'nullable|exists:cities,id',
         ]);
 
         $order->update($data);
@@ -119,22 +132,28 @@ class OrdersController extends Controller
             ['order' => $order->id]
         );
 
-        return response()->json($order->load(['user', 'product']));
+        return response()->json($order->load(['user', 'product', 'province', 'city', 'shippingMethod']));
     }
 
     public function storeInAdmin(Request $request, NotificationService $notifications)
     {
         $data = $request->validate([
-            'user_id'          => 'required|exists:users,id',
-            'product_id'       => 'required|exists:products,id',
-            'quantity'         => 'nullable|integer|min:1',
-            'subtotal'         => 'required|numeric|min:0',
-            'discount_amount'  => 'nullable|numeric|min:0',
-            'total'            => 'required|numeric|min:0',
-            'receiver_name'    => 'nullable|string|max:150',
-            'receiver_mobile'  => 'nullable|string|max:20',
-            'postal_code'      => 'nullable|string|max:20',
-            'shipping_address' => 'nullable|string|max:1000',
+            'user_id'               => 'required|exists:users,id',
+            'product_id'            => 'required|exists:products,id',
+            'quantity'              => 'nullable|integer|min:1',
+            'subtotal'              => 'required|numeric|min:0',
+            'discount_amount'       => 'nullable|numeric|min:0',
+            'total'                 => 'required|numeric|min:0',
+            'receiver_name'         => 'nullable|string|max:150',
+            'receiver_mobile'       => 'nullable|string|max:20',
+            'postal_code'           => 'nullable|string|max:20',
+            'shipping_address'      => 'nullable|string|max:1000',
+            'shipping_method_id'    => 'nullable|exists:shipping_methods,id',
+            'shipping_method_title' => 'nullable|string|max:150',
+            'shipping_pricing_type' => 'nullable|string|max:20',
+            'shipping_cost'         => 'nullable|integer|min:0',
+            'province_id'           => 'nullable|exists:provinces,id',
+            'city_id'               => 'nullable|exists:cities,id',
         ]);
 
         return DB::transaction(function () use ($data, $notifications) {
@@ -153,19 +172,25 @@ class OrdersController extends Controller
             }
 
             $order = Order::create([
-                'user_id'          => $data['user_id'],
-                'product_id'       => $data['product_id'],
-                'quantity'         => max(1, (int) ($data['quantity'] ?? 1)),
-                'subtotal'         => $data['subtotal'],
-                'discount_amount'  => $data['discount_amount'] ?? 0,
-                'total'            => $data['total'],
-                'payment_method'   => "wallet",
-                'payment_status'   => "paid",
-                'status'           => "processing",
-                'receiver_name'    => $data['receiver_name'] ?? $user->full_name,
-                'receiver_mobile'  => $data['receiver_mobile'] ?? $user->mobile,
-                'postal_code'      => $data['postal_code'] ?? null,
-                'shipping_address' => $data['shipping_address'] ?? null,
+                'user_id'               => $data['user_id'],
+                'product_id'            => $data['product_id'],
+                'quantity'              => max(1, (int) ($data['quantity'] ?? 1)),
+                'subtotal'              => $data['subtotal'],
+                'discount_amount'       => $data['discount_amount'] ?? 0,
+                'total'                 => $data['total'],
+                'payment_method'        => "wallet",
+                'payment_status'        => "paid",
+                'status'                => "processing",
+                'receiver_name'         => $data['receiver_name'] ?? $user->full_name,
+                'receiver_mobile'       => $data['receiver_mobile'] ?? $user->mobile,
+                'postal_code'           => $data['postal_code'] ?? null,
+                'shipping_address'      => $data['shipping_address'] ?? null,
+                'shipping_method_id'    => $data['shipping_method_id'] ?? null,
+                'shipping_method_title' => $data['shipping_method_title'] ?? null,
+                'shipping_pricing_type' => $data['shipping_pricing_type'] ?? null,
+                'shipping_cost'         => (int) ($data['shipping_cost'] ?? 0),
+                'province_id'           => $data['province_id'] ?? null,
+                'city_id'               => $data['city_id'] ?? null,
             ]);
 
             $user->wallet()->update([
@@ -185,7 +210,7 @@ class OrdersController extends Controller
                 ['order' => $order->id]
             );
 
-            return response()->json($order->load(['user', 'product']), 201);
+            return response()->json($order->load(['user', 'product', 'province', 'city', 'shippingMethod']), 201);
         });
     }
 
@@ -255,15 +280,18 @@ class OrdersController extends Controller
         $user = $request->user();
 
         $dataValidated = $request->validate([
-            'product_id'       => 'required|exists:products,id',
-            'quantity'         => 'nullable|integer|min:1|max:100',
-            'payment_method'   => 'required|in:wallet,online,hybrid',
-            'coupon_code'      => 'nullable|string',
-            'gateway'          => 'required_if:payment_method,online,hybrid|nullable|in:zarinpal,payir,saman',
-            'receiver_name'    => 'nullable|string|max:150',
-            'receiver_mobile'  => 'nullable|string|max:20',
-            'postal_code'      => 'nullable|string|max:20',
-            'shipping_address' => 'nullable|string|max:1000',
+            'product_id'         => 'required|exists:products,id',
+            'quantity'           => 'nullable|integer|min:1|max:100',
+            'payment_method'     => 'required|in:wallet,online,hybrid',
+            'coupon_code'        => 'nullable|string',
+            'gateway'            => 'required_if:payment_method,online,hybrid|nullable|in:zarinpal,payir,saman',
+            'receiver_name'      => 'nullable|string|max:150',
+            'receiver_mobile'    => 'nullable|string|max:20',
+            'postal_code'        => 'nullable|string|max:20',
+            'shipping_address'   => 'nullable|string|max:1000',
+            'shipping_method_id' => 'nullable|integer|exists:shipping_methods,id',
+            'province_id'        => 'nullable|integer|exists:provinces,id',
+            'city_id'            => 'nullable|integer|exists:cities,id',
         ]);
 
         $product = Product::with('productType')->findOrFail($dataValidated['product_id']);
@@ -303,7 +331,53 @@ class OrdersController extends Controller
             $coupon = $couponResult['coupon'];
         }
 
-        $total = max(0, $subtotal - $discountAmount);
+        $itemsPayable = max(0, $subtotal - $discountAmount);
+
+        $provinceId = $requiresShipping && !empty($dataValidated['province_id'])
+            ? (int) $dataValidated['province_id']
+            : null;
+        $cityId = $requiresShipping && !empty($dataValidated['city_id'])
+            ? (int) $dataValidated['city_id']
+            : null;
+
+        $shippingMethodId = null;
+        $shippingMethodTitle = null;
+        $shippingPricingType = null;
+        $shippingCost = 0;
+
+        if ($requiresShipping) {
+            $hasActiveShippingMethods = ShippingMethod::where('is_active', true)->exists();
+
+            if (!empty($dataValidated['shipping_method_id'])) {
+                $shippingMethod = ShippingMethod::with('rules')
+                    ->where('is_active', true)
+                    ->find($dataValidated['shipping_method_id']);
+
+                if (!$shippingMethod) {
+                    return response()->json([
+                        'message' => 'روش ارسال انتخاب‌شده معتبر یا فعال نیست.',
+                    ], 422);
+                }
+
+                $quote = $shippingMethod->resolveQuote($provinceId, $cityId, $itemsPayable);
+                if (!$quote['available']) {
+                    return response()->json([
+                        'message' => 'روش ارسال انتخاب‌شده برای شهر شما در دسترس نیست.',
+                    ], 422);
+                }
+
+                $shippingMethodId = $shippingMethod->id;
+                $shippingMethodTitle = $shippingMethod->title;
+                $shippingPricingType = $quote['pricing_type'];
+                $shippingCost = (int) $quote['cost'];
+            } elseif ($hasActiveShippingMethods) {
+                return response()->json([
+                    'message' => 'لطفاً روش ارسال سفارش را انتخاب کنید.',
+                ], 422);
+            }
+        }
+
+        $total = max(0, $itemsPayable + $shippingCost);
 
         $walletBalance = $user->wallet?->balance ?? 0;
         $fromWallet = 0;
@@ -341,26 +415,38 @@ class OrdersController extends Controller
             $request,
             $dataValidated,
             $requiresShipping,
+            $shippingMethodId,
+            $shippingMethodTitle,
+            $shippingPricingType,
+            $shippingCost,
+            $provinceId,
+            $cityId,
             $coupon,
             $finalStatus,
             $walletBalance
         ) {
             $order = Order::create([
-                'user_id'          => $user->id,
-                'subtotal'         => $subtotal,
-                'product_id'       => $product->id,
-                'quantity'         => $quantity,
-                'discount_amount'  => $discountAmount,
-                'total'            => $total,
-                'payment_method'   => $request->payment_method,
-                'payment_status'   => $toPayOnline > 0 ? 'pending' : 'paid',
-                'status'           => $finalStatus,
-                'wallet_payment'   => $fromWallet,
-                'online_payment'   => $toPayOnline,
-                'receiver_name'    => $requiresShipping ? ($dataValidated['receiver_name'] ?? $user->full_name) : null,
-                'receiver_mobile'  => $requiresShipping ? ($dataValidated['receiver_mobile'] ?? $user->mobile) : null,
-                'postal_code'      => $requiresShipping ? ($dataValidated['postal_code'] ?? null) : null,
-                'shipping_address' => $requiresShipping ? ($dataValidated['shipping_address'] ?? null) : null,
+                'user_id'               => $user->id,
+                'subtotal'              => $subtotal,
+                'product_id'            => $product->id,
+                'quantity'              => $quantity,
+                'discount_amount'       => $discountAmount,
+                'total'                 => $total,
+                'payment_method'        => $request->payment_method,
+                'payment_status'        => $toPayOnline > 0 ? 'pending' : 'paid',
+                'status'                => $finalStatus,
+                'wallet_payment'        => $fromWallet,
+                'online_payment'        => $toPayOnline,
+                'receiver_name'         => $requiresShipping ? ($dataValidated['receiver_name'] ?? $user->full_name) : null,
+                'receiver_mobile'       => $requiresShipping ? ($dataValidated['receiver_mobile'] ?? $user->mobile) : null,
+                'postal_code'           => $requiresShipping ? ($dataValidated['postal_code'] ?? null) : null,
+                'shipping_address'      => $requiresShipping ? ($dataValidated['shipping_address'] ?? null) : null,
+                'shipping_method_id'    => $requiresShipping ? $shippingMethodId : null,
+                'shipping_method_title' => $requiresShipping ? $shippingMethodTitle : null,
+                'shipping_pricing_type' => $requiresShipping ? $shippingPricingType : null,
+                'shipping_cost'         => $requiresShipping ? $shippingCost : 0,
+                'province_id'           => $requiresShipping ? $provinceId : null,
+                'city_id'               => $requiresShipping ? $cityId : null,
             ]);
 
             if ($coupon) {
@@ -412,7 +498,7 @@ class OrdersController extends Controller
                 );
 
                 return response()->json([
-                    'order'        => $order->load(['product']),
+                    'order'        => $order->load(['product', 'province', 'city', 'shippingMethod']),
                     'payment_info' => [
                         'from_wallet'    => $fromWallet,
                         'to_pay_online'  => $toPayOnline,
@@ -441,7 +527,7 @@ class OrdersController extends Controller
             }
 
             return response()->json([
-                'order'   => $order->load(['product']),
+                'order'   => $order->load(['product', 'province', 'city', 'shippingMethod']),
                 'message' => $message,
             ], 201);
         });
@@ -473,7 +559,24 @@ class OrdersController extends Controller
             $coupon = $couponResult['coupon'];
         }
 
-        $payable = max(0, $subtotal - $couponDiscount);
+        $itemsPayable = max(0, $subtotal - $couponDiscount);
+        $shippingCost = 0;
+
+        if ($request->filled('shipping_method_id')) {
+            $shippingMethod = ShippingMethod::with('rules')->find((int) $request->input('shipping_method_id'));
+            if ($shippingMethod) {
+                $quote = $shippingMethod->resolveQuote(
+                    $request->filled('province_id') ? (int) $request->input('province_id') : null,
+                    $request->filled('city_id') ? (int) $request->input('city_id') : null,
+                    $itemsPayable
+                );
+                if ($quote['available']) {
+                    $shippingCost = (int) $quote['cost'];
+                }
+            }
+        }
+
+        $payable = max(0, $itemsPayable + $shippingCost);
 
         return response()->json([
             'success' => true,
@@ -481,6 +584,7 @@ class OrdersController extends Controller
                 'subtotal'        => (int) $subtotal,
                 'quantity'        => (int) $quantity,
                 'coupon_discount' => (int) $couponDiscount,
+                'shipping_cost'   => (int) $shippingCost,
                 'payable_amount'  => (int) $payable,
             ],
             'coupon' => $coupon?->code ?? null,
@@ -491,7 +595,7 @@ class OrdersController extends Controller
     {
         $user = $request->user();
 
-        $query = Order::with(['product'])
+        $query = Order::with(['product', 'province', 'city', 'shippingMethod'])
             ->where('user_id', $user->id);
 
         if ($status = $request->get('status')) {
@@ -525,6 +629,9 @@ class OrdersController extends Controller
         $order = Order::with([
             'product',
             'user',
+            'province',
+            'city',
+            'shippingMethod',
         ])->where('id', $orderId)
             ->where('user_id', $user->id)
             ->first();
