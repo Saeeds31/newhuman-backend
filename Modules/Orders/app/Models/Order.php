@@ -97,12 +97,26 @@ class Order extends Model
 
     public static function dashboardReport()
     {
+        $nowTehran = Carbon::now('Asia/Tehran');
+        $paidQuery = self::query()->where(function ($q) {
+            $q->whereIn('payment_status', ['paid', 'completed'])
+              ->orWhereIn('status', ['paid', 'processing', 'shipped', 'delivered', 'completed']);
+        });
+
+        $salesExpr = 'COALESCE(NULLIF(total, 0), NULLIF(subtotal, 0), (COALESCE(wallet_payment, 0) + COALESCE(online_payment, 0)), 0)';
+        $totalSales = (int) (clone $paidQuery)->selectRaw("SUM({$salesExpr}) as agg")->value('agg');
+        if ($totalSales === 0) {
+            $totalSales = (int) self::query()->selectRaw("SUM({$salesExpr}) as agg")->value('agg');
+        }
+
         return [
             'total_orders'   => self::count(),
-            'total_sales'    => self::sum('total'),
-            'total_discount' => self::sum('discount_amount'),
-            'today_orders'   => self::whereDate('created_at', Carbon::today())->count(),
-            'month_orders'   => self::whereMonth('created_at', Carbon::now()->month)->count(),
+            'total_sales'    => $totalSales,
+            'total_discount' => (int) self::sum('discount_amount'),
+            'today_orders'   => self::whereDate('created_at', $nowTehran->toDateString())->count(),
+            'month_orders'   => self::whereYear('created_at', $nowTehran->year)
+                                    ->whereMonth('created_at', $nowTehran->month)
+                                    ->count(),
         ];
     }
 }
