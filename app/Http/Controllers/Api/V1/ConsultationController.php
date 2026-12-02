@@ -219,7 +219,30 @@ class ConsultationController extends Controller
         ]);
 
         $booking = ConsultationBooking::findOrFail($id);
+        $oldStatus = $booking->status;
         $booking->update(['status' => $data['status']]);
+
+        if ($oldStatus !== $data['status'] && !empty($booking->phone)) {
+            $name = trim($booking->full_name ?: 'کاربر');
+            $date = $booking->booking_date_jalali;
+            $time = $booking->booking_time;
+            $code = $booking->tracking_code;
+            $smsText = null;
+
+            if ($data['status'] === 'confirmed') {
+                $smsText = "{$name} عزیز، جلسه مشاوره شما ({$date} ساعت {$time}) تایید شد. کد: {$code} | دکتر احسان امیریان";
+            } elseif ($data['status'] === 'cancelled') {
+                $smsText = "{$name} عزیز، درخواست جلسه مشاوره شما ({$date} ساعت {$time}) لغو شد. | دکتر احسان امیریان";
+            }
+
+            if ($smsText !== null) {
+                try {
+                    (new \App\Services\SmsService())->sendText($booking->phone, $smsText);
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::error("Consultation SMS failed: " . $e->getMessage());
+                }
+            }
+        }
 
         return response()->json([
             'status' => true,

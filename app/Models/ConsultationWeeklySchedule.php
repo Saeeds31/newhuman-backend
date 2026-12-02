@@ -10,6 +10,8 @@ class ConsultationWeeklySchedule extends Model
 
     protected $fillable = [
         'day_of_week',
+        'specific_date',
+        'specific_date_jalali',
         'shift',
         'start_time',
         'end_time',
