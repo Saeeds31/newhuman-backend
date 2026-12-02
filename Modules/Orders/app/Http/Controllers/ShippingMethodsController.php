@@ -219,8 +219,10 @@ class ShippingMethodsController extends Controller
                     'icon'         => $method->icon,
                     'available'    => $quote['available'],
                     'pricing_type' => $quote['pricing_type'],
-                    'cost'         => $quote['cost'],
-                    'label'        => $quote['label'],
+                    'cost'                    => $quote['cost'],
+                    'free_shipping_threshold' => $method->free_shipping_threshold,
+                    'label'                   => $quote['label'],
+                    'rules'                   => $method->rules->map(fn ($r) => ['id' => $r->id, 'province_id' => $r->province_id, 'city_id' => $r->city_id, 'pricing_type' => $r->pricing_type, 'cost' => (int) $r->cost])->values(),
                 ];
             })
             ->filter(fn ($item) => $item['available'])
