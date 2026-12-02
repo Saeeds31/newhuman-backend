@@ -1208,4 +1208,156 @@ class LearningProgressController extends Controller
             'data'    => $activity,
         ]);
     }
+
+    /**
+     * داشبورد کاربر: دریافت تجویزهای دکتر، برنامه اقدام، یادداشت‌های کوچینگ و نمرات ارزیابی
+     * GET /api/v1/front/user/coaching
+     */
+    public function userCoachingOverview(Request $request)
+    {
+        $user = $request->user();
+
+        $activities = LearningActivity::with('product:id,title,slug,main_image')
+            ->where('user_id', $user->id)
+            ->whereIn('action_type', [
+                'prescribed_task',
+                'action_plan_assigned',
+                'coach_note',
+                'bootcamp_evaluation',
+                'attended_bootcamp',
+                'attended_online_session',
+            ])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $mediaActivities = LearningActivity::where('user_id', $user->id)
+            ->whereIn('action_type', [
+                'played_podcast', 'completed_podcast', 'rewatched_podcast',
+                'played_newtalk', 'completed_newtalk', 'rewatched_newtalk',
+                'media_progress', 'completed_episode'
+            ])
+            ->get();
+
+        $items = $activities->map(function ($act) use ($mediaActivities) {
+            $m = is_array($act->meta) ? $act->meta : [];
+            $targetType = $m['target_type'] ?? 'custom';
+            $targetTitle = mb_strtolower(trim((string) ($m['target_title'] ?? '')));
+            $isCompleted = (bool) ($m['manual_completed'] ?? false);
+            $progressEvidence = null;
+
+            if (!$isCompleted && in_array($act->action_type, ['prescribed_task', 'action_plan_assigned'], true) && $targetTitle !== '') {
+                $matched = $mediaActivities->first(function ($ma) use ($targetTitle) {
+                    $mm = is_array($ma->meta) ? $ma->meta : [];
+                    $t = mb_strtolower((string) ($mm['title'] ?? $ma->description ?? ''));
+                    $pct = (int) ($mm['progress_percentage'] ?? $mm['progress'] ?? 0);
+                    return $t !== '' && (str_contains($t, $targetTitle) || str_contains($targetTitle, $t))
+                        && ($pct >= 70 || str_contains($ma->action_type, 'completed'));
+                });
+                if ($matched) {
+                    $isCompleted = true;
+                    $progressEvidence = 'تکمیل‌شده بر اساس پایش خودکار سیستم';
+                }
+            }
+
+            $typeLabels = [
+                'prescribed_task'         => 'تجویز و تکلیف دکتر',
+                'action_plan_assigned'    => 'برنامه اقدام رشد (Action Plan)',
+                'coach_note'              => 'یادداشت کوچینگ و پیگیری',
+                'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
+                'attended_bootcamp'       => 'حضور در بوت‌کمپ حضوری',
+                'attended_online_session' => 'حضور در جلسه آنلاین / وبینار',
+            ];
+
+            $targetLabels = [
+                'newpad'  => 'پادکست نیوپاد',
+                'newtalk' => 'گفتمان نیوتاک',
+                'course'  => 'دوره آموزشی',
+                'webinar' => 'وبینار / رویداد',
+                'custom'  => 'تمرین و اقدام شخصی',
+            ];
+
+            return [
+                'id'                => $act->id,
+                'action_type'       => $act->action_type,
+                'action_label'      => $typeLabels[$act->action_type] ?? 'توصیه دکتر',
+                'target_type'       => $targetType,
+                'target_label'      => $targetLabels[$targetType] ?? 'تجویز دکتر',
+                'target_title'      => $m['target_title'] ?? ($act->product?->title ?? null),
+                'product'           => $act->product ? [
+                    'id'    => $act->product->id,
+                    'title' => $act->product->title,
+                    'slug'  => $act->product->slug,
+                ] : null,
+                'note'              => $m['note'] ?? $act->description,
+                'description'       => $act->description,
+                'coach_name'        => $m['coach_name'] ?? 'دکتر احسان امیریان',
+                'score'             => isset($m['score']) && $m['score'] !== null ? (int) $m['score'] : null,
+                'due_date'          => $m['due_date'] ?? null,
+                'is_actionable'     => in_array($act->action_type, ['prescribed_task', 'action_plan_assigned'], true),
+                'is_completed'      => $isCompleted,
+                'completed_at'      => $m['completed_at'] ?? null,
+                'student_note'      => $m['student_note'] ?? null,
+                'progress_evidence' => $progressEvidence,
+                'created_at'        => $act->created_at?->toIso8601String(),
+            ];
+        })->values();
+
+        $actionableItems = $items->where('is_actionable', true);
+
+        return response()->json([
+            'success' => true,
+            'summary' => [
+                'total_items'       => $items->count(),
+                'total_tasks'       => $actionableItems->count(),
+                'completed_tasks'   => $actionableItems->where('is_completed', true)->count(),
+                'pending_tasks'     => $actionableItems->where('is_completed', false)->count(),
+                'coach_notes_count' => $items->where('action_type', 'coach_note')->count(),
+            ],
+            'items' => $items,
+        ]);
+    }
+
+    /**
+     * داشبورد کاربر: ثبت انجام شدن تکلیف یا برنامه اقدام توسط دانشجو
+     * POST /api/v1/front/user/coaching/{activityId}/complete
+     */
+    public function completePrescribedTask(Request $request, $activityId)
+    {
+        $user = $request->user();
+
+        $activity = LearningActivity::where('id', $activityId)
+            ->where('user_id', $user->id)
+            ->whereIn('action_type', ['prescribed_task', 'action_plan_assigned'])
+            ->firstOrFail();
+
+        $data = $request->validate([
+            'student_note' => 'nullable|string|max:500',
+        ]);
+
+        $meta = is_array($activity->meta) ? $activity->meta : [];
+        $meta['manual_completed'] = true;
+        $meta['completed_at'] = now('Asia/Tehran')->toIso8601String();
+        if (!empty($data['student_note'])) {
+            $meta['student_note'] = trim($data['student_note']);
+        }
+
+        $activity->meta = $meta;
+        $activity->save();
+
+        LearningActivity::create([
+            'user_id'     => $user->id,
+            'product_id'  => $activity->product_id,
+            'action_type' => 'completed_prescribed_task',
+            'description' => 'تکمیل تکلیف تجویزشده توسط دانشجو: ' . ($meta['note'] ?? $activity->description),
+            'meta'        => [
+                'task_id'      => $activity->id,
+                'student_note' => $meta['student_note'] ?? null,
+            ],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'انجام تکلیف با موفقیت در پرونده رشد شما ثبت شد.',
+        ]);
+    }
 }

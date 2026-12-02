@@ -27,6 +27,8 @@ Route::middleware(['auth:sanctum'])->prefix('v1/front')->group(function () {
     Route::post('/order', [OrdersController::class, "checkout"])->name("checkout");
     Route::post('/checkout-summary', [OrdersController::class, "checkoutSummary"])->name("checkoutSummary");
     Route::get('/user/orders', [OrdersController::class, 'userDashboardOrders']);
+    Route::get('/user/coaching', [LearningProgressController::class, 'userCoachingOverview']);
+    Route::post('/user/coaching/{activityId}/complete', [LearningProgressController::class, 'completePrescribedTask']);
     Route::get('/user/orders/{order}', [OrdersController::class, 'userDashboardOrderDetail']);
 
     // ثبت و دریافت پیشرفت یادگیری و رویدادهای رفتاری دانشجو
