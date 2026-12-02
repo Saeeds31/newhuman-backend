@@ -59,6 +59,7 @@ class RunController extends Controller
             'category'   => 'دسته بندی',
             'Comment'      => 'کامنت',
             'coupon'   => 'کد تخفیف',
+            'shipping'   => 'روش ارسال',
             'Menu'   => 'منو',
             'Discourse'   => 'گفتومان',
             'order'   => 'سفارش',
