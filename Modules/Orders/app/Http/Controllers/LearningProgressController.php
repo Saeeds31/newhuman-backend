@@ -1054,15 +1054,25 @@ class LearningProgressController extends Controller
             return $item;
         })->sortByDesc('last_activity_at')->values();
 
-        // تکالیف و تجویزهای دکتر با بررسی خودکار انجام شدن توسط دانشجو
+        // تمام تجویزها، برنامه‌های اقدام رشد و یادداشت‌های کوچینگ دکتر + پایش انجام و ریاکشن دانشجو
+        $actionTypeLabels = [
+            'prescribed_task'         => 'تجویز و تکلیف دکتر',
+            'action_plan_assigned'    => 'برنامه اقدام رشد (Action Plan)',
+            'coach_note'              => 'یادداشت کوچینگ و پیگیری',
+            'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
+            'attended_bootcamp'       => 'حضور در بوت‌کمپ حضوری',
+            'attended_online_session' => 'حضور در جلسه آنلاین / وبینار',
+        ];
+
         $prescribedTasks = $allUserActivities
-            ->where('action_type', 'prescribed_task')
+            ->whereIn('action_type', array_keys($actionTypeLabels))
             ->sortByDesc('created_at')
             ->values()
-            ->map(function ($task) use ($mediaAudit, $coursesReport) {
+            ->map(function ($task) use ($mediaAudit, $coursesReport, $actionTypeLabels) {
                 $m = is_array($task->meta) ? $task->meta : [];
                 $targetType = $m['target_type'] ?? 'custom';
                 $targetTitle = mb_strtolower(trim((string) ($m['target_title'] ?? $m['note'] ?? '')));
+                $isActionable = in_array($task->action_type, ['prescribed_task', 'action_plan_assigned'], true);
                 $autoCompleted = (bool) ($m['manual_completed'] ?? false);
                 $progressEvidence = null;
 
@@ -1091,9 +1101,14 @@ class LearningProgressController extends Controller
 
                 return [
                     'id'                => $task->id,
+                    'action_type'       => $task->action_type,
+                    'action_label'      => $actionTypeLabels[$task->action_type] ?? 'تجویز دکتر',
+                    'is_actionable'     => $isActionable,
                     'description'       => $task->description,
                     'meta'              => $m,
                     'is_completed'      => $autoCompleted,
+                    'student_note'      => $m['student_note'] ?? null,
+                    'completed_at'      => $m['completed_at'] ?? null,
                     'progress_evidence' => $progressEvidence,
                     'created_at'        => $task->created_at->toIso8601String(),
                 ];
