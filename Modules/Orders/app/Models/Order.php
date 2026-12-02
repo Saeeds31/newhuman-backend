@@ -109,14 +109,16 @@ class Order extends Model
             $totalSales = (int) self::query()->selectRaw("SUM({$salesExpr}) as agg")->value('agg');
         }
 
+        $startOfTodayUtc = $nowTehran->copy()->startOfDay()->timezone('UTC');
+        $endOfTodayUtc   = $nowTehran->copy()->endOfDay()->timezone('UTC');
+        $startOf30DaysUtc = $nowTehran->copy()->subDays(29)->startOfDay()->timezone('UTC');
+
         return [
             'total_orders'   => self::count(),
             'total_sales'    => $totalSales,
             'total_discount' => (int) self::sum('discount_amount'),
-            'today_orders'   => self::whereDate('created_at', $nowTehran->toDateString())->count(),
-            'month_orders'   => self::whereYear('created_at', $nowTehran->year)
-                                    ->whereMonth('created_at', $nowTehran->month)
-                                    ->count(),
+            'today_orders'   => self::whereBetween('created_at', [$startOfTodayUtc, $endOfTodayUtc])->count(),
+            'month_orders'   => self::where('created_at', '>=', $startOf30DaysUtc)->count(),
         ];
     }
 }
