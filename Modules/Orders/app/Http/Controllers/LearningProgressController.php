@@ -613,8 +613,8 @@ class LearningProgressController extends Controller
                     $earliestPurchase = $order->created_at;
                 }
 
-                $daysSincePurchase = $order->created_at ? $order->created_at->diffInDays($now) : 0;
-                $daysSinceProdActivity = $prodLastActivity ? $prodLastActivity->diffInDays($now) : null;
+                $daysSincePurchase = $order->created_at ? (int) $order->created_at->diffInDays($now) : 0;
+                $daysSinceProdActivity = $prodLastActivity ? (int) $prodLastActivity->diffInDays($now) : null;
 
                 $metrics = $this->calculateGrowthMetrics(
                     $programMode['code'],
@@ -682,8 +682,8 @@ class LearningProgressController extends Controller
                 : 0;
             $overallGrowthScore = min(100, $baseGrowthScore + $bonusEngagement);
 
-            $daysSinceFirstPurchase = $earliestPurchase ? $earliestPurchase->diffInDays($now) : 0;
-            $daysSinceActivity = $latestActivity ? $latestActivity->diffInDays($now) : null;
+            $daysSinceFirstPurchase = $earliestPurchase ? (int) $earliestPurchase->diffInDays($now) : 0;
+            $daysSinceActivity = $latestActivity ? (int) $latestActivity->diffInDays($now) : null;
 
             $hasAnyAttendance = collect($programs)->sum('attendance_count') > 0;
             $allCompleted = count($learningPercentages) > 0 && $avgProgress >= 100;
@@ -913,8 +913,8 @@ class LearningProgressController extends Controller
                 $percentage,
                 $watchedMinutes,
                 $progressRows->where('is_completed', true)->count(),
-                $order->created_at ? $order->created_at->diffInDays($now) : 0,
-                $lastActivity ? $lastActivity->diffInDays($now) : null,
+                $order->created_at ? (int) $order->created_at->diffInDays($now) : 0,
+                $lastActivity ? (int) $lastActivity->diffInDays($now) : null,
                 (int) $rewatchByEpisode->sum(),
                 $activities->whereIn('action_type', ['joined_webinar', 'attended_bootcamp', 'attended_online_session'])->count(),
                 $coachingNotes->count()
@@ -926,7 +926,7 @@ class LearningProgressController extends Controller
                 'program_type'        => $programMode['code'],
                 'program_type_label'  => $programMode['label'],
                 'purchased_at'        => $order->created_at?->toIso8601String(),
-                'days_since_purchase' => $order->created_at ? $order->created_at->diffInDays($now) : 0,
+                'days_since_purchase' => $order->created_at ? (int) $order->created_at->diffInDays($now) : 0,
                 'progress_percentage' => $programMode['code'] === 'recorded' ? $percentage : null,
                 'cohort_average'      => round($cohortAverage, 1),
                 'completed_episodes'  => $progressRows->where('is_completed', true)->count(),
