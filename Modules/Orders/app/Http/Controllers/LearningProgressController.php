@@ -27,8 +27,20 @@ class LearningProgressController extends Controller
 
         $childType = strtolower((string) ($product->child_type ?? ''));
         $title = (string) ($product->title ?? $product->name ?? '');
+        $meta = is_array($product->book_meta) ? $product->book_meta : (is_string($product->book_meta) ? json_decode($product->book_meta, true) : []);
+        $isWebinarType = (int) ($product->product_type_id ?? 0) === 12
+            || ($product->product_type?->slug === 'webinar')
+            || !empty($meta['event_format'])
+            || !empty($meta['event_time_text']);
 
-        if (!empty($product->book_meta) || str_contains($title, 'کتاب')) {
+        if ($isWebinarType) {
+            $isInPerson = $childType === 'in_person' || ($meta['event_format'] ?? '') === 'in_person' || str_contains($title, 'حضوری') || str_contains($title, 'سمینار');
+            return $isInPerson
+                ? ['code' => 'in_person', 'label' => 'سمینار حضوری']
+                : ['code' => 'webinar', 'label' => 'وبینار آنلاین'];
+        }
+
+        if (!empty($product->book_meta) || ($product->product_type?->slug === 'printed-book') || str_contains($title, 'کتاب')) {
             return ['code' => 'book', 'label' => 'کتاب'];
         }
 
@@ -1062,6 +1074,7 @@ class LearningProgressController extends Controller
             'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
             'attended_bootcamp'       => 'حضور در بوت‌کمپ حضوری',
             'attended_online_session' => 'حضور در جلسه آنلاین / وبینار',
+            'missed_event'            => 'عدم حضور در رویداد (پیشنهاد بازپخش)',
         ];
 
         $prescribedTasks = $allUserActivities
@@ -1182,7 +1195,7 @@ class LearningProgressController extends Controller
 
         $data = $request->validate([
             'product_id'   => 'nullable|integer',
-            'action_type'  => 'required|string|in:coach_note,action_plan_assigned,prescribed_task,attended_bootcamp,attended_online_session,bootcamp_evaluation',
+            'action_type'  => 'required|string|in:coach_note,action_plan_assigned,prescribed_task,attended_bootcamp,attended_online_session,missed_event,bootcamp_evaluation',
             'note'         => 'required|string|max:1000',
             'score'        => 'nullable|integer|min:0|max:100',
             'due_date'     => 'nullable|string|max:50',
@@ -1196,6 +1209,7 @@ class LearningProgressController extends Controller
             'prescribed_task'         => 'تجویز و تکلیف دکتر',
             'attended_bootcamp'       => 'ثبت حضور در بوت‌کمپ حضوری',
             'attended_online_session' => 'ثبت حضور در جلسه آنلاین/وبینار',
+            'missed_event'            => 'عدم حضور در رویداد (غیبت)',
             'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
         ];
 
@@ -1281,6 +1295,7 @@ class LearningProgressController extends Controller
                 'bootcamp_evaluation'     => 'ارزیابی عملی منتور',
                 'attended_bootcamp'       => 'حضور در بوت‌کمپ حضوری',
                 'attended_online_session' => 'حضور در جلسه آنلاین / وبینار',
+            'missed_event'            => 'عدم حضور در رویداد (پیشنهاد بازپخش)',
             ];
 
             $targetLabels = [
