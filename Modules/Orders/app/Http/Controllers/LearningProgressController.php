@@ -893,7 +893,7 @@ class LearningProgressController extends Controller
             })->values();
 
             $coachingNotes = $activities
-                ->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'attended_bootcamp', 'attended_online_session', 'bootcamp_evaluation'])
+                ->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'attended_bootcamp', 'attended_online_session', 'missed_event', 'bootcamp_evaluation'])
                 ->sortByDesc('created_at')
                 ->values()
                 ->map(fn($a) => [
@@ -1255,6 +1255,7 @@ class LearningProgressController extends Controller
                 'bootcamp_evaluation',
                 'attended_bootcamp',
                 'attended_online_session',
+                'missed_event',
             ])
             ->orderByDesc('created_at')
             ->get();
