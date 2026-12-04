@@ -280,6 +280,7 @@ class LearningProgressController extends Controller
 
         $allowedActions = [
             'joined_webinar',
+            'missed_event',
             'paused_video',
             'downloaded_resource',
             'downloaded_file',
@@ -313,6 +314,7 @@ class LearningProgressController extends Controller
 
         $defaultDescriptions = [
             'joined_webinar'         => 'ورود به جلسه آنلاین / وبینار',
+            'missed_event'           => 'اعلام عدم حضور در رویداد (درخواست بازپخش)',
             'paused_video'           => 'توقف و تمرکز روی بخشی از ویدیو',
             'downloaded_resource'    => 'دانلود فایل یا جزوه آموزشی',
             'downloaded_file'        => 'دانلود فایل پیوست دوره/بوت‌کمپ',
@@ -600,7 +602,8 @@ class LearningProgressController extends Controller
                 $completedCount = (int) ($prog?->completed_count ?? 0);
                 $watchedMinutes = (int) round(($prog?->total_watched_seconds ?? 0) / 60);
                 $rewatchCount = (int) ($prodActs->firstWhere('action_type', 'rewatched_episode')?->total ?? 0);
-                $attendanceCount = (int) $prodActs->whereIn('action_type', ['joined_webinar', 'attended_bootcamp', 'attended_online_session'])->sum('total');
+                $attendanceCount = (int) $prodActs->whereIn('action_type', ['joined_webinar',
+            'missed_event', 'attended_bootcamp', 'attended_online_session'])->sum('total');
                 $coachNotesCount = (int) $prodActs->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
 
                 $prodLatestRaw = $prog?->last_activity_at ?? $prodActs->max('latest_at');
@@ -916,7 +919,8 @@ class LearningProgressController extends Controller
                 $order->created_at ? (int) $order->created_at->diffInDays($now) : 0,
                 $lastActivity ? (int) $lastActivity->diffInDays($now) : null,
                 (int) $rewatchByEpisode->sum(),
-                $activities->whereIn('action_type', ['joined_webinar', 'attended_bootcamp', 'attended_online_session'])->count(),
+                $activities->whereIn('action_type', ['joined_webinar',
+            'missed_event', 'attended_bootcamp', 'attended_online_session'])->count(),
                 $coachingNotes->count()
             );
 
