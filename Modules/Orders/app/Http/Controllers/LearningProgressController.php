@@ -281,6 +281,7 @@ class LearningProgressController extends Controller
         $allowedActions = [
             'joined_webinar',
             'missed_event',
+            'missed_event',
             'paused_video',
             'downloaded_resource',
             'downloaded_file',
@@ -314,6 +315,7 @@ class LearningProgressController extends Controller
 
         $defaultDescriptions = [
             'joined_webinar'         => 'ورود به جلسه آنلاین / وبینار',
+            'missed_event'           => 'اعلام عدم حضور در رویداد (درخواست بازپخش)',
             'missed_event'           => 'اعلام عدم حضور در رویداد (درخواست بازپخش)',
             'paused_video'           => 'توقف و تمرکز روی بخشی از ویدیو',
             'downloaded_resource'    => 'دانلود فایل یا جزوه آموزشی',
@@ -603,6 +605,7 @@ class LearningProgressController extends Controller
                 $watchedMinutes = (int) round(($prog?->total_watched_seconds ?? 0) / 60);
                 $rewatchCount = (int) ($prodActs->firstWhere('action_type', 'rewatched_episode')?->total ?? 0);
                 $attendanceCount = (int) $prodActs->whereIn('action_type', ['joined_webinar',
+            'missed_event',
             'missed_event', 'attended_bootcamp', 'attended_online_session'])->sum('total');
                 $coachNotesCount = (int) $prodActs->whereIn('action_type', ['coach_note', 'action_plan_assigned', 'bootcamp_evaluation'])->sum('total');
 
@@ -920,6 +923,7 @@ class LearningProgressController extends Controller
                 $lastActivity ? (int) $lastActivity->diffInDays($now) : null,
                 (int) $rewatchByEpisode->sum(),
                 $activities->whereIn('action_type', ['joined_webinar',
+            'missed_event',
             'missed_event', 'attended_bootcamp', 'attended_online_session'])->count(),
                 $coachingNotes->count()
             );
