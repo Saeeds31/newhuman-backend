@@ -239,4 +239,9 @@ class Product extends Model
 
         return $this->stock <= 0;
     }
+
+    public function isEvent(): bool { if ($this->relationLoaded('productType') && $this->productType?->slug === 'webinar') { return true; } $meta = is_array($this->book_meta) ? $this->book_meta : []; return !empty($meta['event_format']) || !empty($this->start_date); }
+    public function getRemainingCapacityAttribute(): ?int { if ($this->max_attendees === null || $this->max_attendees <= 0) { return null; } return max(0, (int) $this->max_attendees - (int) ($this->sold_count ?? 0)); }
+    public function getIsSoldOutAttribute(): bool { if ($this->max_attendees !== null && $this->max_attendees > 0) { return (int) ($this->sold_count ?? 0) >= (int) $this->max_attendees; } return false; }
+    public function getEventStatusAttribute(): string { $now = now(); if ($this->end_date && $now->gt($this->end_date)) { return 'ended'; } if ($this->start_date && $now->gte($this->start_date) && (!$this->end_date || $now->lte($this->end_date))) { return 'live'; } if ($this->is_sold_out) { return 'sold_out'; } if ($this->registration_deadline && $now->gt($this->registration_deadline)) { return 'closed'; } return 'upcoming'; }
 }

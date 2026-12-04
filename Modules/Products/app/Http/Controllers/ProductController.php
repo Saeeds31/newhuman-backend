@@ -107,13 +107,14 @@ class ProductController extends Controller
             ];
         })->sortBy('chapter_sort_order')->values();
 
+        $hasPurchased = false; if (auth('sanctum')->check()) { $hasPurchased = \Modules\Orders\Models\Order::where('user_id', auth('sanctum')->id())->where('product_id', $product->id)->where('payment_status', 'paid')->whereNotIn('status', ['cancelled', 'canceled', 'refunded', 'failed'])->exists(); } $remainingCapacity = $product->remaining_capacity; $isSoldOut = $product->is_sold_out; $eventStatus = $product->event_status; if (!$hasPurchased) { $product->meeting_link = null; if (is_array($product->book_meta)) { $bm = $product->book_meta; unset($bm['join_password'], $bm['replay_url']); $product->book_meta = $bm; } }
         $product = array_merge(
             $product->toArray(),
             [
                 'prerequisites' => $prerequisites,
                 'suitable_for' => $suitable_for,
                 'changes_after_course' => $changes_after_course,
-                'grouped_files' => $groupedFiles,
+                'grouped_files' => $groupedFiles, 'has_purchased' => $hasPurchased, 'remaining_capacity' => $remainingCapacity, 'is_sold_out' => $isSoldOut, 'event_status' => $eventStatus,
             ]
         );
 
@@ -188,6 +189,7 @@ class ProductController extends Controller
         }
 
         $products = $query->paginate($request->get('per_page', 20));
+        $products->getCollection()->transform(function ($item) { $item->setAttribute('remaining_capacity', $item->remaining_capacity); $item->setAttribute('is_sold_out', $item->is_sold_out); $item->setAttribute('event_status', $item->event_status); $item->meeting_link = null; if (is_array($item->book_meta)) { $m = $item->book_meta; unset($m['join_password'], $m['replay_url']); $item->book_meta = $m; } return $item; });
 
         return response()->json(['data' => $products]);
     }
@@ -836,6 +838,7 @@ class ProductController extends Controller
 
     public function frontProductType()
     {
+        ProductType::firstOrCreate(['slug' => 'webinar'], ['name' => 'وبینار و سمینار', 'meta_title' => 'وبینارها و سمینارهای آموزشی دکتر احسان امیریان', 'meta_description' => 'ثبت‌نام در وبینارهای آنلاین و سمینارهای حضوری تخصصی دکتر احسان امیریان', 'is_active' => true, 'sort_order' => 3]);
         $types = ProductType::where('is_active', true)
             ->latest()
             ->get();

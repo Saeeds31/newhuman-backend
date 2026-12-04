@@ -302,6 +302,7 @@ class OrdersController extends Controller
         $isBookProduct = $product->productType?->slug === 'printed-book';
         $bookFormat = $bookMeta['format'] ?? 'printed'; // printed | pdf
         $requiresShipping = $isBookProduct && $bookFormat !== 'pdf';
+        $isWebinarProduct = $product->productType?->slug === 'webinar' || !empty($bookMeta['event_format']); if ($isWebinarProduct) { if ($product->registration_deadline && now()->gt($product->registration_deadline)) { return response()->json(['message' => 'مهلت ثبت‌نام در این رویداد به پایان رسیده است.'], 422); } if ($product->end_date && now()->gt($product->end_date)) { return response()->json(['message' => 'زمان برگزاری این رویداد به پایان رسیده است.'], 422); } $reqQty = max(1, (int) ($dataValidated['quantity'] ?? 1)); if ($product->max_attendees !== null && $product->max_attendees > 0) { $rem = max(0, (int) $product->max_attendees - (int) ($product->sold_count ?? 0)); if ($rem < $reqQty) { return response()->json(['message' => $rem === 0 ? 'ظرفیت ثبت‌نام این رویداد تکمیل شده است.' : "تنها {$rem} ظرفیت برای این رویداد باقی مانده است."], 422); } } }
 
         // اگر کتاب PDF دیجیتال است تعداد همیشه ۱ باشد
         $quantity = ($isBookProduct && $bookFormat === 'pdf')
@@ -595,7 +596,7 @@ class OrdersController extends Controller
     {
         $user = $request->user();
 
-        $query = Order::with(['product', 'province', 'city', 'shippingMethod'])
+        $query = Order::with(['product.productType', 'province', 'city', 'shippingMethod'])
             ->where('user_id', $user->id);
 
         if ($status = $request->get('status')) {

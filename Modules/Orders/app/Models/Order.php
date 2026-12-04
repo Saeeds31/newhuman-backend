@@ -121,4 +121,7 @@ class Order extends Model
             'month_orders'   => self::where('created_at', '>=', $startOf30DaysUtc)->count(),
         ];
     }
+
+    protected static function booted(): void { static::saved(function (Order $order) { if ($order->product_id) { self::syncProductSoldCount((int) $order->product_id); } }); static::deleted(function (Order $order) { if ($order->product_id) { self::syncProductSoldCount((int) $order->product_id); } }); }
+    public static function syncProductSoldCount(int $productId): void { $paidSold = (int) self::where('product_id', $productId)->where('payment_status', 'paid')->whereNotIn('status', ['cancelled', 'canceled', 'refunded', 'failed'])->sum('quantity'); Product::where('id', $productId)->update(['sold_count' => $paidSold]); }
 }
